@@ -14,47 +14,71 @@
 
   const defaultPhone = '923452439196';
 
-  // Firebase Cloud Real-Time Engine (Single Source of Truth)
-  const FIREBASE_CONFIG = {
-    apiKey: "AIzaSyAYHwV9Pdbvqg7Yk9hcgp5XDiWCpEZTOoE",
-    authDomain: "aiman-collecion.firebaseapp.com",
-    projectId: "aiman-collecion",
-    appId: "1:820035584701:web:c9cca04bd175c0f2f2edd4"
-  };
+  // MongoDB Atlas REST Engine is the Single Source of Truth across all devices
+  // Legacy Firebase stubs kept as harmless no-ops to prevent stale data overwrites
+  function getDb() { return null; }
+  function ensureFirestore() {}
 
-  let firestoreDb = null;
-  function getDb() {
-    if (!firestoreDb && typeof window !== 'undefined' && window.firebase) {
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // IndexedDB cache (hundreds of MB quota — avoids 5MB localStorage QuotaExceededError on mobile)
+  const AimanIDB = {
+    _dbPromise: null,
+    open() {
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      if (this._dbPromise) return this._dbPromise;
+      this._dbPromise = new Promise(resolve => {
+        try {
+          const req = indexedDB.open('aiman_atelier_cache_v1', 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+      return this._dbPromise;
+    },
+    async get(key) {
       try {
-        const fbApp = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(FIREBASE_CONFIG);
-        firestoreDb = window.firebase.firestore(fbApp);
-        console.log('⚡ [AimanStore] Firebase Real-Time Engine Active');
-      } catch (err) {
-        console.warn('Firebase init note:', err.message);
+        const db = await this.open();
+        if (!db) return null;
+        return await new Promise(resolve => {
+          const tx = db.transaction('kv', 'readonly');
+          const req = tx.objectStore('kv').get(key);
+          req.onsuccess = () => resolve(req.result ?? null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (e) {
+        return null;
+      }
+    },
+    async set(key, val) {
+      try {
+        const db = await this.open();
+        if (!db) return false;
+        return await new Promise(resolve => {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(val, key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch (e) {
+        return false;
       }
     }
-    return firestoreDb;
-  }
-
-  function ensureFirestore(callback) {
-    if (typeof window === 'undefined' || !window.firebase) return;
-    const db = getDb();
-    if (db) {
-      if (callback) callback(db);
-      return;
-    }
-    let attempts = 0;
-    const timer = setInterval(() => {
-      attempts++;
-      const activeDb = getDb();
-      if (activeDb) {
-        clearInterval(timer);
-        if (callback) callback(activeDb);
-      } else if (attempts > 5) {
-        clearInterval(timer);
-      }
-    }, 100);
-  }
+  };
 
   // Luxury Brand Placeholder SVG (Data URI - Never 404s, Zero External Requests)
   const FALLBACK_PRODUCT_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='500' viewBox='0 0 400 500'%3E%3Crect width='400' height='500' fill='%2320080d'/%3E%3Ctext x='50%25' y='46%25' dominant-baseline='middle' text-anchor='middle' fill='%23d4af37' font-family='sans-serif' font-size='22' font-weight='700'%3EAiman Collection%3C/text%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23cbd5e1' font-family='sans-serif' font-size='13' letter-spacing='0.1em'%3ELUXURY BOHRA ATELIER%3C/text%3E%3C/svg%3E";
@@ -771,8 +795,19 @@
     'prod-1788690322612': 'images/uploads/self_boski_lavender.jpg'
   };
 
+  function safeSetLocalStorage(key, val) {
+    try {
+      const json = JSON.stringify(val);
+      if (json.length < 1800000) {
+        localStorage.setItem(key, json);
+      }
+    } catch (e) {
+      // Ignore quota exceeded; IndexedDB holds full catalog
+    }
+  }
+
   // Instant State: Cached or Bundled Default (Zero Wait for Network)
-  const CACHE_KEY_VERSION = 'aiman_v14_atlas_authoritative_44';
+  const CACHE_KEY_VERSION = 'aiman_v16_pro_admin_atlas';
   let products = (function () {
     try {
       const v = localStorage.getItem('aiman_cache_ver');
@@ -796,13 +831,20 @@
     } catch (e) {}
     return DEFAULT_PRODUCTS;
   })();
-  let salesLedger = JSON.parse(localStorage.getItem('aiman_sales')) || [];
-  let heroSettings = JSON.parse(localStorage.getItem('aiman_hero_settings')) || null;
+  let salesLedger = (function () {
+    try { return JSON.parse(localStorage.getItem('aiman_sales')) || []; } catch (e) { return []; }
+  })();
+  let expensesList = [];
+  let ordersList = [];
+  let reviewsList = [];
+  let stitchingList = [];
+  let heroSettings = (function () {
+    try { return JSON.parse(localStorage.getItem('aiman_hero_settings')) || null; } catch (e) { return null; }
+  })();
   let categoryCards = (function () {
     try {
       const stored = JSON.parse(localStorage.getItem('aiman_category_cards'));
       if (Array.isArray(stored) && stored.length > 0) {
-        // Sanitize out old mock file paths
         return stored.map(c => ({
           ...c,
           image: (c.image && c.image.startsWith('images/') && !c.image.startsWith('images/uploads')) ? '' : (c.image || '')
@@ -811,20 +853,24 @@
     } catch (e) {}
     return defaultCategoryCards;
   })();
-  let cartItems = JSON.parse(localStorage.getItem('aiman_cart')) || [];
-  let productReviews = JSON.parse(localStorage.getItem('aiman_reviews')) || {};
+  let cartItems = (function () {
+    try { return JSON.parse(localStorage.getItem('aiman_cart')) || []; } catch (e) { return []; }
+  })();
+  let productReviews = (function () {
+    try { return JSON.parse(localStorage.getItem('aiman_reviews')) || {}; } catch (e) { return {}; }
+  })();
 
-  // High-performance Canvas Image Compressor for Mobile Phone Cameras
-  function compressImageFile(file, maxWidth = 1000, quality = 0.78) {
+  // High-performance adaptive Canvas Image Compressor (keeps payloads lean for mobile & Vercel 4.5MB limit)
+  function compressImageWithInfo(file, maxWidth = 850, initialQuality = 0.78, targetMaxKb = 135) {
     return new Promise((resolve, reject) => {
       if (!file || !file.type.startsWith('image/')) {
-        return reject(new Error('Invalid image file'));
+        return reject(new Error('Invalid image file selected'));
       }
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onerror = () => reject(new Error('Failed to read image file'));
       reader.onload = function (e) {
         const img = new Image();
-        img.onerror = () => reject(new Error('Failed to load image'));
+        img.onerror = () => reject(new Error('Failed to decode image'));
         img.onload = function () {
           let width = img.naturalWidth || img.width;
           let height = img.naturalHeight || img.height;
@@ -833,17 +879,44 @@
             width = maxWidth;
           }
           const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
           const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
-          resolve(compressedBase64);
+
+          const encode = (w, h, q) => {
+            canvas.width = w;
+            canvas.height = h;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+
+          let quality = initialQuality;
+          let dataUrl = encode(width, height, quality);
+          let sizeKb = Math.round((dataUrl.length * 0.75) / 1024);
+
+          while (sizeKb > targetMaxKb && quality > 0.42) {
+            quality = Number((quality - 0.1).toFixed(2));
+            dataUrl = encode(width, height, quality);
+            sizeKb = Math.round((dataUrl.length * 0.75) / 1024);
+          }
+
+          if (sizeKb > targetMaxKb && width > 560) {
+            const scale = 560 / width;
+            dataUrl = encode(560, Math.round(height * scale), 0.55);
+            sizeKb = Math.round((dataUrl.length * 0.75) / 1024);
+          }
+
+          resolve({ dataUrl, sizeKb });
         };
         img.src = e.target.result;
       };
       reader.readAsDataURL(file);
     });
+  }
+
+  async function compressImageFile(file, maxWidth = 850, quality = 0.78, targetMaxKb = 135) {
+    const res = await compressImageWithInfo(file, maxWidth, quality, targetMaxKb);
+    return res.dataUrl;
   }
 
   // Upload image to Node.js backend storage (images/uploads) with Base64 fallback
@@ -871,7 +944,7 @@
     const wrap = document.getElementById(`catCardPreviewWrap_${idx}`);
     if (!wrap) return;
     if (imgUrl) {
-      wrap.innerHTML = `<img id="catCardPreview_${idx}" src="${imgUrl}" style="width:100%; height:100%; object-fit:cover;">`;
+      wrap.innerHTML = `<img id="catCardPreview_${idx}" src="${escapeHtml(imgUrl)}" style="width:100%; height:100%; object-fit:cover;">`;
     } else {
       const cards = (categoryCards && categoryCards.length > 0) ? categoryCards : defaultCategoryCards;
       const c = cards[idx] || defaultCategoryCards[idx];
@@ -1173,227 +1246,34 @@
   }
 
   /* --------------------------------------------------------------------------
-     3. SALES DASHBOARD & METRICS
+     3 & 4. ADMIN RENDER DELEGATORS (Implemented cleanly in admin.js)
      -------------------------------------------------------------------------- */
   function updateSalesDashboard() {
-    // 1. Catalog Products Inventory & Investment Calculation ("Lagaye hue paise")
-    const totalCatalogProducts = products.length;
-    const totalCatalogCost = products.reduce((sum, p) => sum + (Number(p.costPrice) || 0), 0);
-    const totalCatalogRetail = products.reduce((sum, p) => sum + (Number(p.price) || 0), 0);
-
-    const catalogProdElem = document.getElementById('statTotalCatalogProducts');
-    if (catalogProdElem) catalogProdElem.textContent = `${totalCatalogProducts} Items`;
-
-    const catalogCostElem = document.getElementById('statTotalCatalogCost');
-    if (catalogCostElem) catalogCostElem.textContent = `Rs. ${totalCatalogCost.toLocaleString()}`;
-
-    const catalogRetailElem = document.getElementById('statTotalCatalogRetail');
-    if (catalogRetailElem) catalogRetailElem.textContent = `Rs. ${totalCatalogRetail.toLocaleString()}`;
-
-    // 2. Sales Ledger Financials Calculation (with Quantity awareness)
-    const totalRev = salesLedger.reduce((sum, s) => {
-      const qty = Math.max(1, Number(s.quantity) || 1);
-      const rev = Number(s.totalRevenue ?? s.amount) || ((Number(s.sellingPrice ?? s.unitPrice ?? 0) * qty));
-      return sum + (isNaN(rev) ? 0 : rev);
-    }, 0);
-
-    const totalCost = salesLedger.reduce((sum, s) => {
-      const qty = Math.max(1, Number(s.quantity) || 1);
-      const c = Number(s.totalCost ?? s.costPrice) || ((Number(s.unitCost ?? s.cost ?? 0) * qty));
-      return sum + (isNaN(c) ? 0 : c);
-    }, 0);
-
-    const totalNetProfit = totalRev - totalCost;
-    const totalCount = salesLedger.length;
-    const totalUnitsSold = salesLedger.reduce((sum, s) => sum + Math.max(1, Number(s.quantity) || 1), 0);
-    const avgProfitPerUnit = totalUnitsSold > 0 ? Math.round(totalNetProfit / totalUnitsSold) : 0;
-    const profitMarginPct = totalRev > 0 ? ((totalNetProfit / totalRev) * 100).toFixed(1) : '0.0';
-    const pendingCount = salesLedger.filter(s => s.status && (s.status.includes('Dispatched') || s.status.includes('Stitching'))).length;
-    const deliveredCount = salesLedger.filter(s => s.status && s.status.includes('Delivered')).length;
-
-    const revElem = document.getElementById('statTotalRevenue');
-    if (revElem) revElem.textContent = `Rs. ${totalRev.toLocaleString()}`;
-
-    const costElem = document.getElementById('statTotalCost');
-    if (costElem) costElem.textContent = `Rs. ${totalCost.toLocaleString()}`;
-
-    const profitElem = document.getElementById('statTotalProfit');
-    if (profitElem) {
-      profitElem.textContent = `${totalNetProfit >= 0 ? '' : '-'}Rs. ${Math.abs(totalNetProfit).toLocaleString()}`;
-      profitElem.style.color = totalNetProfit >= 0 ? '#059669' : '#dc2626';
-    }
-
-    const marginBadge = document.getElementById('statProfitMarginBadge');
-    if (marginBadge) {
-      marginBadge.textContent = `${profitMarginPct}% margin`;
-      marginBadge.style.background = totalNetProfit >= 0 ? '#dcfce7' : '#fee2e2';
-      marginBadge.style.color = totalNetProfit >= 0 ? '#15803d' : '#b91c1c';
-    }
-
-    const avgProfitElem = document.getElementById('statAvgProfitPerRida');
-    if (avgProfitElem) {
-      avgProfitElem.textContent = `${avgProfitPerUnit >= 0 ? '' : '-'}Rs. ${Math.abs(avgProfitPerUnit).toLocaleString()}`;
-      avgProfitElem.style.color = avgProfitPerUnit >= 0 ? '#b45309' : '#dc2626';
-    }
-
-    const soldElem = document.getElementById('statTotalSold');
-    if (soldElem) soldElem.textContent = `${totalUnitsSold} Pcs`;
-
-    const ordersSubtitle = document.getElementById('statTotalOrdersSubtitle');
-    if (ordersSubtitle) ordersSubtitle.textContent = `${totalCount} Orders recorded`;
-
-    const pendElem = document.getElementById('statPendingOrders');
-    if (pendElem) pendElem.textContent = pendingCount;
-
-    const delivElem = document.getElementById('statCompletedOrders');
-    if (delivElem) delivElem.textContent = deliveredCount;
-
-    // Render Sales Table with Quantity Column
-    const tbody = document.getElementById('salesTableBody');
-    if (tbody) {
-      if (salesLedger.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:25px; color:#888;">No sales recorded yet. Record your first sale above!</td></tr>`;
-      } else {
-        tbody.innerHTML = salesLedger.map((s, idx) => {
-          let statusClass = 'status-sold';
-          if (s.status && s.status.includes('Delivered')) statusClass = 'status-delivered';
-          else if (s.status && s.status.includes('Dispatched')) statusClass = 'status-shipped';
-
-          const qty = Math.max(1, Number(s.quantity) || 1);
-          const sellPrice = Number(s.amount ?? s.totalRevenue ?? s.sellingPrice ?? 0);
-          const unitPrice = Number(s.unitPrice) || (qty > 0 ? Math.round(sellPrice / qty) : sellPrice);
-          const costPrice = Number(s.costPrice ?? s.cost ?? s.unitCost ?? s.totalCost ?? 0);
-          const unitCost = Number(s.unitCost) || (qty > 0 ? Math.round(costPrice / qty) : costPrice);
-          const netProfit = (s.netProfit !== undefined && s.netProfit !== null && !isNaN(Number(s.netProfit)))
-            ? Number(s.netProfit)
-            : ((s.profit !== undefined && s.profit !== null && !isNaN(Number(s.profit)))
-                ? Number(s.profit)
-                : (sellPrice - costPrice));
-          const margin = sellPrice > 0 ? Math.round((netProfit / sellPrice) * 100) : 0;
-          const profitPerUnit = Math.round(netProfit / qty);
-          const isProfitPos = netProfit >= 0;
-
-          return `
-            <tr>
-              <td><strong>${s.date || new Date().toISOString().split('T')[0]}</strong></td>
-              <td><strong>${s.productName || 'Bohra Rida'}</strong></td>
-              <td>
-                <span class="sale-qty-badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; padding:2px 8px; border-radius:12px; font-size:0.8rem; white-space:nowrap; display:inline-block;">
-                  <i class="fas fa-boxes-stacked" style="font-size:0.75rem;"></i> ${qty} ${qty === 1 ? 'pc' : 'pcs'}
-                </span>
-              </td>
-              <td>${s.customerName || 'Customer'}</td>
-              <td>${s.phone || '-'}</td>
-              <td>
-                <strong style="color:#1e293b;">Rs. ${sellPrice.toLocaleString()}</strong>
-                ${qty > 1 ? `<br><small style="color:#64748b; font-size:0.72rem;">(Rs. ${unitPrice.toLocaleString()}/pc)</small>` : ''}
-              </td>
-              <td>
-                <span style="color:#64748b; font-weight:600;">Rs. ${costPrice.toLocaleString()}</span>
-                ${qty > 1 && unitCost > 0 ? `<br><small style="color:#94a3b8; font-size:0.72rem;">(Rs. ${unitCost.toLocaleString()}/pc)</small>` : ''}
-              </td>
-              <td>
-                <span class="profit-badge ${isProfitPos ? 'profit-positive' : 'profit-negative'}">
-                  <i class="fas fa-${isProfitPos ? 'arrow-trend-up' : 'arrow-trend-down'}"></i>
-                  ${isProfitPos ? '+' : ''}Rs. ${netProfit.toLocaleString()}
-                </span>
-                <span class="profit-margin-tag">${margin}% profit margin</span>
-                ${qty > 1 ? `<small style="display:block; color:#059669; font-size:0.72rem; margin-top:2px;">(Rs. ${profitPerUnit.toLocaleString()} profit/pc)</small>` : ''}
-              </td>
-              <td>${s.paymentMethod || 'COD'}</td>
-              <td><span class="status-tag ${statusClass}">${s.status || 'Delivered'}</span></td>
-              <td>
-                <div style="display:inline-flex; align-items:center; gap:6px;">
-                  <button type="button" class="admin-btn-edit-cost" onclick="window.AimanStore.editSaleCost(${idx})" title="Edit Cost Price">
-                    <i class="fas fa-pen"></i> Cost
-                  </button>
-                  <button type="button" class="admin-btn admin-btn-danger" style="padding:4px 8px; font-size:0.75rem;" onclick="window.AimanStore.deleteSale(${idx})" title="Delete Sale">
-                    <i class="fas fa-trash"></i>
-                  </button>
-                </div>
-              </td>
-            </tr>
-          `;
-        }).join('');
-      }
-    }
-
-    // Populate Sale Product dropdown
-    const prodSelect = document.getElementById('saleProductSelect');
-    if (prodSelect) {
-      prodSelect.innerHTML = `<option value="">-- Select Sold Rida / Item --</option>` + 
-        products.map(p => `<option value="${p.id}" data-price="${p.price}" data-cost="${p.costPrice || 0}">${p.title} (Rs. ${p.price.toLocaleString()})</option>`).join('');
+    if (window.AimanStore && typeof window.AimanStore.updateSalesDashboard === 'function') {
+      window.AimanStore.updateSalesDashboard();
     }
   }
 
-  /* --------------------------------------------------------------------------
-     4. ADMIN PRODUCTS LIST
-     -------------------------------------------------------------------------- */
   function renderAdminProducts() {
-    const tbody = document.getElementById('adminProductsTableBody');
-    const countBadge = document.getElementById('totalProductsCount');
-    if (countBadge) countBadge.textContent = products.length;
+    if (window.AimanStore && typeof window.AimanStore.renderAdminProducts === 'function') {
+      window.AimanStore.renderAdminProducts();
+    }
+  }
 
-    if (!tbody) return;
+  function renderAdminHeroSlides() {
+    if (window.AimanStore && typeof window.AimanStore.renderAdminHeroSlides === 'function') {
+      window.AimanStore.renderAdminHeroSlides();
+    }
+  }
 
-    tbody.innerHTML = products.map(p => {
-      let catLabel = p.category;
-      if (p.category === 'heavy-rida') catLabel = '👑 Heavy Rida / Bridal';
-      else if (p.category === 'silk-rida') catLabel = '🥻 Silk Rida';
-      else if (p.category === 'new-arrivals') catLabel = '✨ New Arrivals';
-      else if (p.category === 'cotton-pret') catLabel = '🌸 Cotton Pret';
-      else if (p.category === 'boski-fabric') catLabel = '🧵 Boski Fabric';
-      else if (p.category === 'bags-batwas') catLabel = '👜 Bags & Batwas';
-      else if (p.category === 'pouches') catLabel = '💄 Vanity & Topi Pouches';
-
-      const curStatus = p.stockStatus || 'in-stock';
-      let statusBg = '#ecfdf5';
-      let statusColor = '#047857';
-      if (curStatus === 'booked') {
-        statusBg = '#fffbeb';
-        statusColor = '#b45309';
-      } else if (curStatus === 'sold-out') {
-        statusBg = '#fef2f2';
-        statusColor = '#b91c1c';
-      }
-
-      return `
-        <tr>
-          <td><img src="${p.image || FALLBACK_PRODUCT_IMAGE}" onerror="this.onerror=null; this.src=FALLBACK_PRODUCT_IMAGE;" style="${p.imageStyle || ''} width:42px; height:50px; object-fit:cover; border-radius:3px;"></td>
-          <td><strong>${p.title}</strong></td>
-          <td><span style="font-size:0.8rem; color:#666;">${catLabel}</span></td>
-          <td>
-            <select onchange="window.AimanStore.updateStockStatus('${p.id}', this.value)" style="padding:4px 8px; border-radius:20px; font-size:0.75rem; font-weight:700; border:1px solid #cbd5e1; outline:none; background:${statusBg}; color:${statusColor}; cursor:pointer;">
-              <option value="in-stock" ${curStatus === 'in-stock' ? 'selected' : ''}>🟢 In Stock</option>
-              <option value="booked" ${curStatus === 'booked' ? 'selected' : ''}>🟡 Booked</option>
-              <option value="sold-out" ${curStatus === 'sold-out' ? 'selected' : ''}>🔴 Sold Out</option>
-            </select>
-          </td>
-          <td>
-            <strong>Rs. ${p.price.toLocaleString()}</strong>
-            ${p.costPrice ? `<br><small style="color:#64748b; font-size:0.75rem;">Cost: Rs. ${Number(p.costPrice).toLocaleString()}</small>` : ''}
-          </td>
-          <td><span class="status-tag status-sold">-${p.discount || 0}%</span></td>
-          <td style="white-space:nowrap;">
-            <button type="button" class="admin-btn admin-btn-success" style="padding:4px 8px; font-size:0.75rem;" onclick="window.AimanStore.quickMarkSold('${p.id}')" title="Record as Sold">
-              <i class="fas fa-check"></i> Sold
-            </button>
-            <button type="button" class="admin-btn admin-btn-primary" style="padding:4px 8px; font-size:0.75rem;" onclick="window.AimanStore.editProduct('${p.id}')" title="Edit Product">
-              <i class="fas fa-pen"></i> Edit
-            </button>
-            <button type="button" class="admin-btn admin-btn-danger" style="padding:4px 8px; font-size:0.75rem;" onclick="window.AimanStore.deleteProduct('${p.id}')" title="Delete Product">
-              <i class="fas fa-trash"></i>
-            </button>
-          </td>
-        </tr>
-      `;
-    }).join('');
-
-    updateSalesDashboard();
+  function renderAdminCategoryCards() {
+    if (window.AimanStore && typeof window.AimanStore.renderAdminCategoryCards === 'function') {
+      window.AimanStore.renderAdminCategoryCards();
+    }
   }
 
   /* --------------------------------------------------------------------------
-     5. LOAD HERO SLIDER SETTINGS
+     5. LOAD HERO SLIDER & MARQUEE ANNOUNCEMENT SETTINGS
      -------------------------------------------------------------------------- */
   function applyHeroSettings() {
     if (!heroSettings) {
@@ -1404,10 +1284,12 @@
     if (heroSettings.announcement) {
       const marquee = document.getElementById('marqueeTrack');
       if (marquee) {
-        marquee.innerHTML = `<div class="marquee-item">${heroSettings.announcement}</div>`.repeat(5);
+        marquee.innerHTML = `<div class="marquee-item">${escapeHtml(heroSettings.announcement)}</div>`.repeat(5);
       }
       const annInput = document.getElementById('announcementTextInput');
-      if (annInput) annInput.value = heroSettings.announcement;
+      if (annInput && document.activeElement !== annInput) {
+        annInput.value = heroSettings.announcement;
+      }
       const annBadge = document.getElementById('announcementLiveBadge');
       if (annBadge) annBadge.textContent = heroSettings.announcement;
     }
@@ -1416,95 +1298,7 @@
   }
 
   /* --------------------------------------------------------------------------
-     5b. ADMIN HERO BANNERS MANAGER
-     -------------------------------------------------------------------------- */
-  function renderAdminHeroSlides() {
-    const listEl = document.getElementById('adminHeroBannersList');
-    if (!listEl) return;
-
-    const slides = getActiveBannerSlides();
-    const categories = [
-      { id: 'all', label: 'All Products (Full Catalog)' },
-      { id: 'heavy-rida', label: '👑 Heavy Rida / Bridal' },
-      { id: 'silk-rida', label: '🥻 Silk Rida' },
-      { id: 'new-arrivals', label: '✨ New Arrivals' },
-      { id: 'cotton-pret', label: '🌸 Cotton Pret' },
-      { id: 'boski-fabric', label: '🧵 Boski Fabric' },
-      { id: 'bags-batwas', label: '👜 Bags & Batwas' },
-      { id: 'pouches', label: '💄 Vanity & Topi Pouches' }
-    ];
-
-    listEl.innerHTML = slides.map((s, idx) => {
-      const cat = s.category || 'all';
-      const desktop = s.desktopImg || s.img || '';
-      const mobile = s.mobileImg || desktop;
-      const title = s.title || `Slide ${idx + 1}`;
-
-      const catOptions = categories.map(c => `
-        <option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${c.label}</option>
-      `).join('');
-
-      return `
-        <div class="admin-slide-card" id="adminSlideCard_${idx}">
-          <div class="admin-slide-card-header">
-            <h4><i class="fas fa-image" style="color:#7a0b1a;"></i> Slide ${idx + 1}: <span id="adminSlideHeaderTitle_${idx}" style="font-weight:600; color:#334155;">${title}</span></h4>
-            ${slides.length > 1 ? `
-              <button type="button" class="admin-btn admin-btn-danger" style="padding:4px 10px; font-size:0.75rem;" onclick="window.AimanStore.deleteHeroBanner(${idx})">
-                <i class="fas fa-trash"></i> Delete Slide
-              </button>
-            ` : ''}
-          </div>
-
-          <!-- Live Visual Preview of Slide -->
-          <div style="display:flex; flex-direction:column; margin-bottom:14px;">
-            <label style="font-size:0.8rem; font-weight:700; color:#475569; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.04em;">Live Banner Preview (2.4 : 1 Panoramic Ratio):</label>
-            <div class="admin-slide-preview-box">
-              ${desktop ? `<img id="adminSlidePreview_${idx}" src="${desktop}" alt="Slide ${idx + 1} Preview">` : `<div id="adminSlidePreview_${idx}" style="display:flex; align-items:center; justify-content:center; height:100%; min-height:160px; background:#1e1b18; color:#d4af37; font-size:0.9rem; font-weight:600;"><i class="fas fa-image" style="margin-right:8px;"></i> Koi banner photo upload nahi hai (Abhi upload karein)</div>`}
-            </div>
-          </div>
-
-          <!-- Upload from device / laptop -->
-          <div style="margin-bottom:14px; padding:12px 16px; background:#f0fdfa; border:1.5px dashed #0f766e; border-radius:8px;">
-            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-              <input type="file" id="slideFileInput_${idx}" accept="image/*" style="display:none;" onchange="window.AimanStore.handleSlideFileUpload(${idx}, event)">
-              <button type="button" class="admin-btn" onclick="document.getElementById('slideFileInput_${idx}').click()" style="background:#0f766e; color:#fff; border:none; padding:8px 16px; border-radius:6px; font-size:0.85rem; font-weight:600; cursor:pointer;">
-                <i class="fas fa-camera"></i> Laptop / Phone se Banner Upload karein
-              </button>
-              <span id="slideFileName_${idx}" style="font-size:0.82rem; color:#334155; font-weight:500;">${desktop ? '✅ Photo set (Upload new to replace)' : 'Koi bhi custom banner photo select karein (Real-time Cloud Sync)'}</span>
-            </div>
-          </div>
-
-          <!-- Inputs Grid -->
-          <div class="admin-form-grid" style="gap:12px;">
-            <div class="form-group" style="grid-column: span 2;">
-              <label style="font-weight:600; font-size:0.85rem;">Banner Title / Heading *</label>
-              <input type="text" id="slideTitle_${idx}" value="${title}" required placeholder="e.g. Summer Collection Luxury Editorial" oninput="const h = document.getElementById('adminSlideHeaderTitle_${idx}'); if(h) h.textContent = this.value">
-            </div>
-
-            <div class="form-group">
-              <label style="font-weight:600; font-size:0.85rem;">Desktop Banner Image URL / Path</label>
-              <input type="text" id="slideDesktop_${idx}" value="${desktop}" placeholder="Upload image above or paste image URL" oninput="window.AimanStore.updateSlidePreview(${idx}, this.value)">
-            </div>
-
-            <div class="form-group">
-              <label style="font-weight:600; font-size:0.85rem;">Mobile Banner Image URL (Optional)</label>
-              <input type="text" id="slideMobile_${idx}" value="${mobile}" placeholder="Optional mobile image URL">
-            </div>
-
-            <div class="form-group" style="grid-column: span 2;">
-              <label style="font-weight:600; font-size:0.85rem;">Click Destination (Jab customer banner pe click kare to konsi category khule):</label>
-              <select id="slideCategory_${idx}">
-                ${catOptions}
-              </select>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-
-  /* --------------------------------------------------------------------------
-     5c. CATEGORY MARQUEE SLIDES & ADMIN CATEGORY PICTURES EDITOR
+     5c. CATEGORY MARQUEE SLIDES (Storefront)
      -------------------------------------------------------------------------- */
   function renderCategoryCards() {
     const track = document.getElementById('categoryMarqueeTrack');
@@ -1513,58 +1307,23 @@
     const cards = (categoryCards && categoryCards.length > 0) ? categoryCards : defaultCategoryCards;
 
     const generateCardsHtml = (setNum) => cards.map(c => `
-      <div class="kashaf-cat-card" onclick="window.AimanStore.filterCategory('${c.id}')">
+      <div class="kashaf-cat-card" onclick="window.AimanStore.filterCategory('${escapeHtml(c.id)}')">
         ${c.image ? `
-          <img src="${c.image}" style="${c.style || ''}" alt="${c.name}" loading="${setNum === 1 ? 'eager' : 'lazy'}">
+          <img src="${escapeHtml(c.image)}" style="${c.style || ''}" alt="${escapeHtml(c.name)}" loading="${setNum === 1 ? 'eager' : 'lazy'}">
         ` : `
           <div style="width:100%; height:100%; background: linear-gradient(145deg, #2a0b12, #140508); display:flex; flex-direction:column; align-items:center; justify-content:center; color:#d4af37; padding:10px; text-align:center;">
             <span style="font-size:2rem; margin-bottom:6px;">${c.name.split(' ')[0]}</span>
-            <span style="font-size:0.75rem; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; color:#f1f5f9;">${c.name.replace(c.name.split(' ')[0], '').trim()}</span>
+            <span style="font-size:0.75rem; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; color:#f1f5f9;">${escapeHtml(c.name.replace(c.name.split(' ')[0], '').trim())}</span>
           </div>
         `}
         <div class="kashaf-cat-overlay">
-          <span class="kashaf-cat-name">${c.name}</span>
+          <span class="kashaf-cat-name">${escapeHtml(c.name)}</span>
           <span class="kashaf-cat-arrow">↗</span>
         </div>
       </div>
     `).join('');
 
-    // Render Set 1 and Set 2 (cloned for seamless infinite loop marquee animation)
     track.innerHTML = generateCardsHtml(1) + generateCardsHtml(2);
-  }
-
-  function renderAdminCategoryCards() {
-    const listEl = document.getElementById('adminCategoryCardsList');
-    if (!listEl) return;
-
-    const cards = (categoryCards && categoryCards.length > 0) ? categoryCards : defaultCategoryCards;
-
-    listEl.innerHTML = cards.map((c, idx) => `
-      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; display:flex; gap:12px; align-items:center;">
-        <div id="catCardPreviewWrap_${idx}" style="width:75px; height:85px; flex-shrink:0; border-radius:6px; overflow:hidden; border:1px solid #cbd5e1; background:#1e1b18;">
-          ${c.image ? `
-            <img id="catCardPreview_${idx}" src="${c.image}" style="width:100%; height:100%; object-fit:cover; ${c.style || ''}">
-          ` : `
-            <div id="catCardPreview_${idx}" style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#d4af37; font-size:1.5rem;">
-              ${c.name.split(' ')[0]}
-            </div>
-          `}
-        </div>
-        <div style="flex:1; min-width:0;">
-          <span style="display:block; font-size:0.85rem; font-weight:700; color:#1e293b; margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-            ${c.name}
-          </span>
-          <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
-            <input type="file" id="catCardFileInput_${idx}" accept="image/*" style="display:none;" onchange="window.AimanStore.handleCategoryCardUpload(${idx}, event)">
-            <button type="button" class="admin-btn" onclick="document.getElementById('catCardFileInput_${idx}').click()" style="background:#0f766e; color:#fff; padding:5px 10px; font-size:0.75rem; border:none; border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
-              <i class="fas fa-camera"></i> Change Picture
-            </button>
-            <span id="catCardFileName_${idx}" style="font-size:0.72rem; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:110px;">${c.image ? 'Photo set' : 'Select file'}</span>
-          </div>
-          <input type="text" id="catCardImgInput_${idx}" value="${c.image || ''}" placeholder="Upload photo or paste URL" style="width:100%; font-size:0.75rem; padding:5px 8px; border:1px solid #cbd5e1; border-radius:4px;" oninput="window.AimanStore.previewCategoryCard(${idx})">
-        </div>
-      </div>
-    `).join('');
   }
 
   /* --------------------------------------------------------------------------
@@ -1766,31 +1525,6 @@
     toggleMobileMenu: function () {
       const drawer = document.getElementById('mobileDrawer');
       if (drawer) drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
-    },
-
-    // 1-Click Stock Status Switcher for Admin
-    updateStockStatus: function (id, newStatus) {
-      const p = products.find(x => String(x.id) === String(id));
-      if (!p) return;
-      p.stockStatus = newStatus;
-      try {
-        localStorage.setItem('aiman_products', JSON.stringify(products));
-      } catch (e) {}
-
-      // Update directly in Firebase Firestore
-      const db = getDb();
-      if (db) {
-        db.collection('products').doc(String(id)).update({
-          stockStatus: newStatus,
-          isSoldOut: newStatus === 'sold-out',
-          isBooked: newStatus === 'booked',
-          inStock: newStatus === 'in-stock',
-          updatedAt: new Date().toISOString()
-        }).catch(err => console.warn('Firestore stock update note:', err));
-      }
-
-      renderProducts();
-      renderAdminProducts();
     },
 
     // Product Detail Page & Cart Navigation
@@ -2259,9 +1993,10 @@
       window.open(`https://wa.me/${defaultPhone}?text=${encodeURIComponent(msg)}`, '_blank');
     },
 
-    checkoutCartCOD: function () {
+    checkoutCartCOD: async function () {
       if (cartItems.length === 0) return;
       const subtotal = cartItems.reduce((sum, item) => sum + (Number(item.price) * (Number(item.qty) || 1)), 0);
+      const totalQty = cartItems.reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
       const name = prompt('Cash on Delivery Order:\nApna Naam Darj Karein:', 'Bohra Customer');
       if (!name) return;
       const phone = prompt('WhatsApp / Contact Number:', '03001234567') || '';
@@ -2273,33 +2008,52 @@
         productName: cartItems.map(x => `${x.title} (x${x.qty})`).join(', '),
         customerName: `${name} (${address})`,
         phone: phone,
+        quantity: totalQty,
+        unitPrice: totalQty > 0 ? Math.round(subtotal / totalQty) : subtotal,
+        unitCost: 0,
+        sellingPrice: totalQty > 0 ? Math.round(subtotal / totalQty) : subtotal,
         amount: subtotal,
         totalRevenue: subtotal,
+        costPrice: 0,
+        totalCost: 0,
+        netProfit: subtotal,
+        profit: subtotal,
         paymentMethod: 'Cash on Delivery (COD)',
         status: 'Sold - In Stitching'
       };
 
-      salesLedger.unshift(newSale);
+      const orderPayload = {
+        id: 'ord-' + Date.now(),
+        orderNumber: newSale.id,
+        customerName: name,
+        customerPhone: phone,
+        shippingAddress: address,
+        city: address || 'Karachi',
+        subtotal: subtotal,
+        total: subtotal,
+        paymentMethod: 'CASH_ON_DELIVERY',
+        items: cartItems.map(x => ({
+          productId: String(x.id),
+          productName: x.title,
+          productImage: x.image || '',
+          price: Number(x.price) || 0,
+          quantity: Number(x.qty) || 1
+        }))
+      };
+
       try {
-        localStorage.setItem('aiman_sales', JSON.stringify(salesLedger));
-      } catch (e) {}
+        await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(orderPayload)
+        });
+      } catch (err) {
+        console.warn('Order API sync note:', err);
+      }
 
-      // Dual Persist: MongoDB Atlas & Server API
-      fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSale)
-      }).catch(err => console.warn('Storefront order sales API sync note:', err));
-
-      // Save directly to Firebase Firestore
-      ensureFirestore(async (db) => {
-        try {
-          await db.collection('sales').doc(newSale.id).set(newSale);
-          console.log('⚡ [Firebase] Storefront order saved to Firestore:', newSale.id);
-        } catch (err) {
-          console.warn('Firestore sale note:', err);
-        }
-      });
+      salesLedger.unshift(newSale);
+      safeSetLocalStorage('aiman_sales', salesLedger);
+      AimanIDB.set('sales', salesLedger);
 
       cartItems = [];
       localStorage.setItem('aiman_cart', JSON.stringify(cartItems));
@@ -2332,7 +2086,7 @@
       });
     },
 
-    submitReview: function (e) {
+    submitReview: async function (e) {
       e.preventDefault();
       if (!currentPdpProduct) return;
       const rating = Number(document.getElementById('reviewRatingVal').value) || 5;
@@ -2343,29 +2097,29 @@
       if (!productReviews[pId]) {
         productReviews[pId] = [...getProductReviews(pId)];
       }
-      productReviews[pId].unshift({
+      const revItem = {
+        id: 'rev-' + Date.now(),
+        productId: String(pId),
+        productName: currentPdpProduct.title || currentPdpProduct.name || '',
+        customerName: author + ' (Verified Client)',
         author: author + ' (Verified Client)',
         rating: rating,
-        date: 'Just now',
+        date: new Date().toISOString().split('T')[0],
+        comment: text,
         text: text
-      });
+      };
+      productReviews[pId].unshift(revItem);
+      safeSetLocalStorage('aiman_reviews', productReviews);
 
       try {
-        localStorage.setItem('aiman_reviews', JSON.stringify(productReviews));
-      } catch (e) {}
-
-      // Save directly to Firebase Firestore
-      ensureFirestore(async (db) => {
-        try {
-          await db.collection('reviews').doc(String(pId)).set({
-            reviews: productReviews[pId],
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
-          console.log('⚡ [Firebase] Customer review saved to Firestore for product:', pId);
-        } catch (err) {
-          console.warn('Firestore review save note:', err);
-        }
-      });
+        await fetch('/api/reviews', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(revItem)
+        });
+      } catch (err) {
+        console.warn('MongoDB review save note:', err);
+      }
 
       window.AimanStore.closeReviewModal();
       e.target.reset();
@@ -2376,11 +2130,11 @@
         list.innerHTML = productReviews[pId].map(r => `
           <div class="pdp-review-card">
             <div class="pdp-review-top">
-              <strong>${r.author}</strong>
+              <strong>${escapeHtml(r.author || r.customerName)}</strong>
               <span style="color:#f59e0b; font-size:0.85rem;">${'★'.repeat(r.rating || 5)}</span>
             </div>
-            <div style="font-size:0.75rem; color:#94a3b8; margin-bottom:6px;">${r.date || 'Verified Purchase'}</div>
-            <div class="pdp-review-text">${r.text}</div>
+            <div style="font-size:0.75rem; color:#94a3b8; margin-bottom:6px;">${escapeHtml(r.date || 'Verified Purchase')}</div>
+            <div class="pdp-review-text">${escapeHtml(r.text || r.comment)}</div>
           </div>
         `).join('');
       }
@@ -2397,1234 +2151,7 @@
       window.AimanStore.closeProductPage();
     },
 
-    // Admin Suite Navigation & Actions
-    openAdminSuite: function () {
-      const auth = sessionStorage.getItem('aiman_admin_auth');
-      if (auth === '40461') {
-        const modal = document.getElementById('adminSuiteModal');
-        if (modal) {
-          modal.style.display = 'flex';
-          setupFirestoreRealtimeSync();
-          if (window.AimanStore && window.AimanStore.syncCloudNow) window.AimanStore.syncCloudNow();
-          updateSalesDashboard();
-          renderAdminProducts();
-          renderAdminHeroSlides();
-          renderAdminCategoryCards();
-        }
-      } else {
-        const authModal = document.getElementById('adminAuthModal');
-        if (authModal) {
-          authModal.style.display = 'flex';
-          const input = document.getElementById('adminPasscodeInput');
-          if (input) {
-            input.value = '';
-            setTimeout(() => input.focus(), 120);
-          }
-        }
-      }
-    },
-
-    submitAdminPasscode: function (e) {
-      e.preventDefault();
-      const input = document.getElementById('adminPasscodeInput');
-      const err = document.getElementById('adminAuthError');
-      const val = (input.value || '').trim();
-      if (val === '40461') {
-        sessionStorage.setItem('aiman_admin_auth', '40461');
-        input.value = '';
-        if (err) err.style.display = 'none';
-        const authModal = document.getElementById('adminAuthModal');
-        if (authModal) authModal.style.display = 'none';
-        const modal = document.getElementById('adminSuiteModal');
-        if (modal) {
-          modal.style.display = 'flex';
-          setupFirestoreRealtimeSync();
-          if (window.AimanStore && window.AimanStore.syncCloudNow) window.AimanStore.syncCloudNow();
-          updateSalesDashboard();
-          renderAdminProducts();
-          renderAdminHeroSlides();
-          renderAdminCategoryCards();
-        }
-      } else {
-        if (err) {
-          err.textContent = '❌ Galat password! Barahe mehrbani sahi password (40461) darj karein.';
-          err.style.display = 'block';
-        }
-        input.value = '';
-        input.focus();
-      }
-    },
-
-    closeAdminAuthModal: function () {
-      const modal = document.getElementById('adminAuthModal');
-      if (modal) modal.style.display = 'none';
-      const err = document.getElementById('adminAuthError');
-      if (err) err.style.display = 'none';
-    },
-
-    lockAdminSuite: function () {
-      sessionStorage.removeItem('aiman_admin_auth');
-      window.AimanStore.closeAdminSuite();
-      alert('🔒 Admin console locked successfully.');
-    },
-
-    closeAdminSuite: function () {
-      const modal = document.getElementById('adminSuiteModal');
-      if (modal) modal.style.display = 'none';
-    },
-
-    switchAdminTab: function (tabName) {
-      document.querySelectorAll('.admin-tab-btn').forEach(btn => btn.classList.remove('active'));
-      document.querySelectorAll('.admin-tab-pane').forEach(pane => pane.style.display = 'none');
-
-      if (tabName === 'sales') {
-        document.getElementById('tabBtnSales').classList.add('active');
-        document.getElementById('adminTabSales').style.display = 'block';
-        updateSalesDashboard();
-      } else if (tabName === 'products') {
-        document.getElementById('tabBtnProducts').classList.add('active');
-        document.getElementById('adminTabProducts').style.display = 'block';
-        renderAdminProducts();
-      } else if (tabName === 'hero') {
-        document.getElementById('tabBtnHero').classList.add('active');
-        document.getElementById('adminTabHero').style.display = 'block';
-        renderAdminHeroSlides();
-        renderAdminCategoryCards();
-      }
-    },
-
-    // Sales Recording & Profit Analysis
-    onSaleProductChange: function (prodId) {
-      const p = products.find(x => String(x.id) === String(prodId));
-      if (p) {
-        document.getElementById('saleAmountInput').value = p.price;
-        const costInput = document.getElementById('saleCostInput');
-        if (costInput) {
-          costInput.value = p.costPrice || '';
-        }
-      }
-      this.calcSaleProfitPreview();
-    },
-
-    calcSaleProfitPreview: function () {
-      const amtInput = document.getElementById('saleAmountInput');
-      const costInput = document.getElementById('saleCostInput');
-      const qtyInput = document.getElementById('saleQuantityInput');
-      const previewText = document.getElementById('saleProfitPreviewText');
-      const profitPill = document.getElementById('saleProfitPill');
-      const totalAmtHint = document.getElementById('saleTotalAmountHint');
-      const totalCostHint = document.getElementById('saleTotalCostHint');
-
-      const qty = Math.max(1, Number(qtyInput ? qtyInput.value : 1) || 1);
-      const unitAmt = Number(amtInput ? amtInput.value : 0) || 0;
-      const unitCost = Number(costInput ? costInput.value : 0) || 0;
-
-      const totalRevenue = unitAmt * qty;
-      const totalCost = unitCost * qty;
-      const netProfit = totalRevenue - totalCost;
-      const profitMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : '0.0';
-
-      if (totalAmtHint) {
-        totalAmtHint.textContent = `Total (${qty} ${qty === 1 ? 'pc' : 'pcs'}): Rs. ${totalRevenue.toLocaleString()}`;
-      }
-      if (totalCostHint) {
-        totalCostHint.textContent = `Total Cost: Rs. ${totalCost.toLocaleString()}`;
-      }
-
-      if (!previewText) return;
-
-      if (totalRevenue === 0 && totalCost === 0) {
-        previewText.textContent = `${qty} ${qty === 1 ? 'pc' : 'pcs'}: Rs. 0 (0% margin)`;
-        previewText.style.color = '#15803d';
-        if (profitPill) {
-          profitPill.textContent = 'Live Net Profit';
-          profitPill.style.background = '#dcfce7';
-          profitPill.style.color = '#15803d';
-        }
-        return;
-      }
-
-      const isPositive = netProfit >= 0;
-      const profitPerUnit = Math.round(netProfit / qty);
-      previewText.innerHTML = `${qty} ${qty === 1 ? 'pc' : 'pcs'}: <strong style="color:#1e293b;">Rs. ${totalRevenue.toLocaleString()}</strong> Sale &bull; <strong style="color:#64748b;">Rs. ${totalCost.toLocaleString()}</strong> Cost &bull; <span style="color:${isPositive ? '#15803d' : '#b91c1c'}; font-weight:700;">${isPositive ? '+' : ''}Rs. ${netProfit.toLocaleString()} Net Profit (${profitMargin}% margin${qty > 1 ? ` · Rs. ${profitPerUnit.toLocaleString()}/pc` : ''})</span>`;
-
-      if (profitPill) {
-        profitPill.textContent = isPositive ? (qty > 1 ? `+Rs. ${profitPerUnit.toLocaleString()} / Unit` : 'Net Profit / Rida') : 'Loss Warning';
-        profitPill.style.background = isPositive ? '#dcfce7' : '#fee2e2';
-        profitPill.style.color = isPositive ? '#15803d' : '#b91c1c';
-      }
-    },
-
-    recordSale: function (e) {
-      e.preventDefault();
-      const prodSelect = document.getElementById('saleProductSelect');
-      const selectedOption = prodSelect ? prodSelect.options[prodSelect.selectedIndex] : null;
-      const prodTitle = selectedOption ? selectedOption.text.split(' (Rs.')[0] : 'Bespoke Item';
-      const qtyInput = document.getElementById('saleQuantityInput');
-      const qty = Math.max(1, Number(qtyInput ? qtyInput.value : 1) || 1);
-      const unitPrice = Number(document.getElementById('saleAmountInput').value) || 0;
-      const unitCost = Number(document.getElementById('saleCostInput') ? document.getElementById('saleCostInput').value : 0) || 0;
-      const customer = document.getElementById('saleCustomerInput').value.trim();
-      const phone = document.getElementById('salePhoneInput').value.trim();
-      const payment = document.getElementById('salePaymentSelect').value;
-      const status = document.getElementById('saleStatusSelect').value;
-
-      const totalRevenue = unitPrice * qty;
-      const totalCost = unitCost * qty;
-      const netProfit = totalRevenue - totalCost;
-      const profitMargin = totalRevenue > 0 ? Number(((netProfit / totalRevenue) * 100).toFixed(1)) : 0;
-
-      const newSale = {
-        id: 'ORD-' + Math.floor(1000 + Math.random() * 9000),
-        date: new Date().toISOString().split('T')[0],
-        productName: prodTitle,
-        customerName: customer,
-        phone: phone,
-        quantity: qty,
-        unitPrice: unitPrice,
-        unitCost: unitCost,
-        sellingPrice: unitPrice,
-        amount: totalRevenue,
-        totalRevenue: totalRevenue,
-        costPrice: totalCost,
-        totalCost: totalCost,
-        netProfit: netProfit,
-        profit: netProfit,
-        profitMargin: profitMargin,
-        paymentMethod: payment,
-        status: status
-      };
-
-      salesLedger.unshift(newSale);
-      try {
-        localStorage.setItem('aiman_sales', JSON.stringify(salesLedger));
-      } catch (e) {}
-
-      // Dual Persist: MongoDB Atlas & Server API
-      fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSale)
-      }).catch(err => console.warn('Record sale API sync note:', err));
-
-      // Persist directly to Firebase Firestore
-      ensureFirestore(async (db) => {
-        try {
-          await db.collection('sales').doc(newSale.id).set(newSale);
-          console.log('⚡ [Firebase] Custom sale saved to Firestore:', newSale.id);
-        } catch (err) {
-          console.warn('Firestore sale save note:', err);
-        }
-      });
-
-      alert(`✅ Sale recorded successfully!\nProduct: ${prodTitle}\nQuantity: ${qty} pcs\nTotal Sale: Rs. ${totalRevenue.toLocaleString()} (${qty} × Rs. ${unitPrice.toLocaleString()})\nTotal Cost: Rs. ${totalCost.toLocaleString()}\nNet Profit: Rs. ${netProfit.toLocaleString()} (${profitMargin}% margin)`);
-      e.target.reset();
-      if (qtyInput) qtyInput.value = 1;
-      this.calcSaleProfitPreview();
-      updateSalesDashboard();
-    },
-
-    quickMarkSold: function (prodId) {
-      const p = products.find(x => String(x.id) === String(prodId));
-      if (!p) return;
-
-      const qtyInput = prompt(`Record sale for "${p.title}".\nEnter Quantity Sold (Default: 1):`, '1');
-      if (qtyInput === null) return;
-      const qty = Math.max(1, parseInt(qtyInput) || 1);
-
-      const customer = prompt(`Enter Customer Name for ${qty}x "${p.title}":`, 'Bohra Customer');
-      if (!customer) return;
-
-      const phone = prompt('Enter Customer WhatsApp/Phone:', '03001234567') || '';
-      const defaultUnitCost = Number(p.costPrice) || 0;
-      const costInput = prompt(`Enter Unit Cost Price (Kapra + Karigari) per item in PKR for "${p.title}":`, String(defaultUnitCost));
-      const unitCost = (costInput !== null && costInput !== '') ? (Number(costInput) || 0) : defaultUnitCost;
-      const unitPrice = Number(p.price) || 0;
-
-      const totalRevenue = unitPrice * qty;
-      const totalCost = unitCost * qty;
-      const netProfit = totalRevenue - totalCost;
-      const profitMargin = totalRevenue > 0 ? Number(((netProfit / totalRevenue) * 100).toFixed(1)) : 0;
-
-      const newSale = {
-        id: 'ORD-' + Math.floor(1000 + Math.random() * 9000),
-        date: new Date().toISOString().split('T')[0],
-        productName: p.title,
-        customerName: customer,
-        phone: phone,
-        quantity: qty,
-        unitPrice: unitPrice,
-        unitCost: unitCost,
-        sellingPrice: unitPrice,
-        amount: totalRevenue,
-        totalRevenue: totalRevenue,
-        costPrice: totalCost,
-        totalCost: totalCost,
-        netProfit: netProfit,
-        profit: netProfit,
-        profitMargin: profitMargin,
-        paymentMethod: 'Cash on Delivery (COD)',
-        status: 'Sold - In Stitching'
-      };
-
-      salesLedger.unshift(newSale);
-      try {
-        localStorage.setItem('aiman_sales', JSON.stringify(salesLedger));
-      } catch (e) {}
-
-      p.stockStatus = 'sold-out';
-      p.isSoldOut = true;
-      try {
-        localStorage.setItem('aiman_products', JSON.stringify(products));
-      } catch (e) {}
-
-      // 1. Direct MongoDB Sales API Sync
-      fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSale)
-      }).catch(err => console.warn('Quick mark sold sales API error:', err));
-
-      // 2. Direct MongoDB Product Stock Status Update
-      fetch('/api/products/' + encodeURIComponent(p.id), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...p,
-          stockStatus: 'sold-out',
-          isSoldOut: true,
-          inStock: false
-        })
-      }).catch(err => console.warn('Product stock status API error:', err));
-
-      // Persist directly to Firebase Firestore
-      ensureFirestore(async (db) => {
-        try {
-          await db.collection('sales').doc(newSale.id).set(newSale);
-          await db.collection('products').doc(String(p.id)).update({
-            stockStatus: 'sold-out',
-            isSoldOut: true,
-            inStock: false,
-            updatedAt: new Date().toISOString()
-          });
-          console.log('⚡ [Firebase] Quick sold and status synced to Firestore');
-        } catch (err) {
-          console.warn('Firestore product sold note:', err);
-        }
-      });
-
-      renderProducts();
-      renderAdminProducts();
-
-      alert(`🎉 Sale added to Ledger!\nProduct: ${p.title}\nQuantity: ${qty} pcs\nTotal Sale: Rs. ${totalRevenue.toLocaleString()} | Total Cost: Rs. ${totalCost.toLocaleString()}\nNet Profit: Rs. ${netProfit.toLocaleString()}`);
-      updateSalesDashboard();
-      window.AimanStore.switchAdminTab('sales');
-    },
-
-    editSaleCost: async function (index) {
-      const item = salesLedger[index];
-      if (!item) return;
-
-      const qty = Math.max(1, Number(item.quantity) || 1);
-      const totalCost = Number(item.costPrice ?? item.cost ?? item.totalCost ?? 0);
-      const unitCost = Number(item.unitCost) || (qty > 0 ? Math.round(totalCost / qty) : totalCost);
-      const totalRev = Number(item.amount ?? item.totalRevenue ?? item.sellingPrice ?? 0);
-
-      const input = prompt(`Update Unit Cost Price (PKR) for:\n"${item.productName}" (Quantity: ${qty} pcs)\n\nTotal Sale: Rs. ${totalRev.toLocaleString()}\nCurrent Unit Cost: Rs. ${unitCost.toLocaleString()} (Total: Rs. ${totalCost.toLocaleString()})\n\nEnter new Unit Cost (Kapra + Karigari per piece):`, String(unitCost));
-      if (input === null) return; // User pressed Cancel
-
-      const newUnitCost = Math.max(0, Number(input) || 0);
-      const newTotalCost = newUnitCost * qty;
-      const newProfit = totalRev - newTotalCost;
-      const newMargin = totalRev > 0 ? Number(((newProfit / totalRev) * 100).toFixed(1)) : 0;
-
-      item.unitCost = newUnitCost;
-      item.costPrice = newTotalCost;
-      item.totalCost = newTotalCost;
-      item.netProfit = newProfit;
-      item.profit = newProfit;
-      item.profitMargin = newMargin;
-
-      try {
-        localStorage.setItem('aiman_sales', JSON.stringify(salesLedger));
-      } catch (e) {}
-
-      updateSalesDashboard();
-
-      // Direct MongoDB Sales Edit API Sync
-      fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item)
-      }).catch(err => console.warn('Sales edit cost sync error:', err));
-
-      // Sync updated cost to Firestore
-      ensureFirestore(async (db) => {
-        if (item.id) {
-          try {
-            await db.collection('sales').doc(String(item.id)).set({
-              unitCost: newUnitCost,
-              costPrice: newTotalCost,
-              totalCost: newTotalCost,
-              netProfit: newProfit,
-              profit: newProfit,
-              profitMargin: newMargin
-            }, { merge: true });
-            console.log('⚡ [Firebase] Updated sale cost in Firestore:', item.id);
-          } catch (err) {
-            console.warn('Firestore edit cost warning:', err);
-          }
-        }
-      });
-
-      alert(`✅ Cost updated for "${item.productName}" (${qty} pcs)!\nNew Unit Cost: Rs. ${newUnitCost.toLocaleString()} (Total Cost: Rs. ${newTotalCost.toLocaleString()})\nNew Net Profit: Rs. ${newProfit.toLocaleString()} (${newMargin}% margin)`);
-    },
-
-    deleteSale: async function (index) {
-      const item = salesLedger[index];
-      if (!item) return;
-
-      if (confirm(`Delete sale record for "${item.productName}" (Rs. ${Number(item.amount).toLocaleString()})?`)) {
-        const saleId = String(item.id);
-        salesLedger.splice(index, 1);
-        try {
-          localStorage.setItem('aiman_sales', JSON.stringify(salesLedger));
-        } catch (e) {}
-
-        updateSalesDashboard();
-
-        // Direct MongoDB Sales Delete API
-        fetch('/api/sales/' + encodeURIComponent(saleId), {
-          method: 'DELETE'
-        }).catch(err => console.warn('Sales delete API error:', err));
-
-        // Delete from Firestore Real-Time Cloud (instant sync across all other devices)
-        ensureFirestore(async (db) => {
-          if (saleId) {
-            try {
-              await db.collection('sales').doc(saleId).delete();
-              console.log('⚡ [Firebase] Deleted sale from Firestore:', saleId);
-            } catch (err) {
-              console.warn('Firestore sale delete note:', err);
-            }
-          }
-        });
-      }
-    },
-
-    clearSalesHistory: async function () {
-      if (confirm('Are you sure you want to clear the entire sales ledger from all devices?')) {
-        // Clear sales on backend
-        salesLedger.forEach(s => {
-          if (s && s.id) {
-            fetch('/api/sales/' + encodeURIComponent(s.id), { method: 'DELETE' }).catch(() => {});
-          }
-        });
-
-        salesLedger = [];
-        try { localStorage.setItem('aiman_sales', JSON.stringify([])); } catch (e) {}
-        updateSalesDashboard();
-
-        // Delete all from Firestore Real-Time Cloud
-        ensureFirestore(async (db) => {
-          try {
-            const snap = await db.collection('sales').get();
-            const batch = db.batch();
-            snap.forEach(doc => batch.delete(doc.ref));
-            await batch.commit();
-            console.log('⚡ [Firebase] All sales records deleted from Firestore');
-          } catch (err) {
-            console.warn('Firestore clear sales note:', err);
-          }
-        });
-      }
-    },
-
-    exportSalesCSV: function () {
-      if (salesLedger.length === 0) {
-        alert('No sales data to export.');
-        return;
-      }
-      let csv = 'Order ID,Date,Product,Quantity,Unit Price (PKR),Total Sale (PKR),Unit Cost (PKR),Total Cost (PKR),Net Profit (PKR),Margin %,Customer,Phone,Payment Method,Status\n';
-      salesLedger.forEach(s => {
-        const qty = Math.max(1, Number(s.quantity) || 1);
-        const totalRev = Number(s.amount ?? s.totalRevenue ?? s.sellingPrice ?? 0);
-        const unitPrice = Number(s.unitPrice) || (qty > 0 ? Math.round(totalRev / qty) : totalRev);
-        const totalCost = Number(s.costPrice ?? s.cost ?? s.totalCost ?? 0);
-        const unitCost = Number(s.unitCost) || (qty > 0 ? Math.round(totalCost / qty) : totalCost);
-        const profit = (s.netProfit !== undefined && s.netProfit !== null && !isNaN(Number(s.netProfit)))
-          ? Number(s.netProfit)
-          : (totalRev - totalCost);
-        const margin = totalRev > 0 ? Math.round((profit / totalRev) * 100) : 0;
-
-        csv += `"${s.id}","${s.date}","${(s.productName || '').replace(/"/g, '""')}","${qty}","${unitPrice}","${totalRev}","${unitCost}","${totalCost}","${profit}","${margin}%","${(s.customerName || '').replace(/"/g, '""')}","${s.phone || ''}","${s.paymentMethod || ''}","${s.status || ''}"\n`;
-      });
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.setAttribute('download', `aiman_sales_ledger_${new Date().toISOString().split('T')[0]}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    },
-
-    // Laptop & Mobile Camera Image File Upload (Auto-compressed for mobile phones)
-    handleProductImageUpload: async function (e) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-
-      const nameLabel = document.getElementById('prodUploadFileName');
-      if (nameLabel) nameLabel.textContent = file.name;
-
-      const preview = document.getElementById('prodImagePreview');
-      const wrap = document.getElementById('prodImagePreviewWrap');
-      const input = document.getElementById('prodImageInput');
-      const status = document.getElementById('prodUploadStatus');
-
-      if (wrap) wrap.style.display = 'flex';
-      if (status) status.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Optimizing mobile camera image...';
-
-      try {
-        const compressedBase64 = await compressImageFile(file, 1000, 0.78);
-
-        if (preview) preview.src = compressedBase64;
-        if (input) input.value = compressedBase64;
-        if (status) status.innerHTML = `<i class="fas fa-circle-check" style="color:#0f766e;"></i> Photo ready to save live`;
-      } catch (err) {
-        console.error('Image compression error:', err);
-        if (status) status.innerHTML = `<span style="color:#dc2626;">Error loading photo: ${err.message}</span>`;
-      }
-    },
-
-    // Laptop / Mobile Gallery Image Upload (Angles 2, 3, 4)
-    handleGalleryImageUpload: async function (e, slotNum) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-
-      const preview = document.getElementById(`galPreview${slotNum}`);
-      const wrap = document.getElementById(`galPreviewWrap${slotNum}`);
-      const input = document.getElementById(`galInput${slotNum}`);
-
-      try {
-        const compressedBase64 = await compressImageFile(file, 900, 0.78);
-
-        if (preview) preview.src = compressedBase64;
-        if (wrap) wrap.style.display = 'block';
-        if (input) input.value = compressedBase64;
-      } catch (err) {
-        console.error('Gallery image error:', err);
-      }
-    },
-
-    previewGallerySlot: function (slotNum) {
-      const input = document.getElementById(`galInput${slotNum}`);
-      const preview = document.getElementById(`galPreview${slotNum}`);
-      const wrap = document.getElementById(`galPreviewWrap${slotNum}`);
-      if (input && preview && wrap) {
-        const val = input.value.trim();
-        if (val) {
-          preview.src = val;
-          wrap.style.display = 'block';
-        } else {
-          wrap.style.display = 'none';
-        }
-      }
-    },
-
-    removeGallerySlot: function (slotNum) {
-      const input = document.getElementById(`galInput${slotNum}`);
-      const preview = document.getElementById(`galPreview${slotNum}`);
-      const wrap = document.getElementById(`galPreviewWrap${slotNum}`);
-      const fileInput = document.getElementById(`galFileInput${slotNum}`);
-      if (input) input.value = '';
-      if (preview) preview.src = '';
-      if (wrap) wrap.style.display = 'none';
-      if (fileInput) fileInput.value = '';
-    },
-
-    // Product Management (Syncs to MongoDB Atlas Cloud & local disk)
-    saveProduct: async function (e) {
-      e.preventDefault();
-      const btn = document.getElementById('btnSubmitProduct');
-      const origBtnText = btn ? btn.innerHTML : '';
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving to Cloud & Catalog...';
-      }
-
-      try {
-        const editId = document.getElementById('editProductId').value;
-        const title = document.getElementById('prodTitleInput').value.trim();
-        const category = document.getElementById('prodCategorySelect').value;
-        const stockStatus = document.getElementById('prodStockStatusSelect') ? document.getElementById('prodStockStatusSelect').value : 'in-stock';
-        const price = Number(document.getElementById('prodPriceInput').value);
-        const costPrice = Number(document.getElementById('prodCostInput') ? document.getElementById('prodCostInput').value : 0) || 0;
-        const regPrice = Number(document.getElementById('prodRegPriceInput').value) || (price * 1.5);
-        const discount = Number(document.getElementById('prodDiscountInput').value) || Math.round(((regPrice - price) / regPrice) * 100);
-        const image = document.getElementById('prodImageInput').value.trim();
-        if (!image) {
-          alert('Baraye meharbani product ki picture upload karein ya image URL paste karein.');
-          return;
-        }
-        const gal1 = document.getElementById('galInput1') ? document.getElementById('galInput1').value.trim() : '';
-        const gal2 = document.getElementById('galInput2') ? document.getElementById('galInput2').value.trim() : '';
-        const gal3 = document.getElementById('galInput3') ? document.getElementById('galInput3').value.trim() : '';
-        const gallery = [gal1, gal2, gal3].filter(Boolean);
-
-        let productPayload = null;
-
-        if (editId) {
-          const item = products.find(x => String(x.id) === String(editId));
-          if (item) {
-            item.title = title;
-            item.name = title;
-            item.category = category;
-            item.stockStatus = stockStatus;
-            item.price = price;
-            item.costPrice = costPrice;
-            item.regularPrice = regPrice;
-            item.discount = discount;
-            item.image = image;
-            item.gallery = gallery;
-            productPayload = { ...item };
-          }
-        } else {
-          const newProduct = {
-            id: 'prod-' + Date.now(),
-            title: title,
-            name: title,
-            category: category,
-            stockStatus: stockStatus,
-            price: price,
-            costPrice: costPrice,
-            regularPrice: regPrice,
-            discount: discount,
-            image: image,
-            gallery: gallery,
-            isNew: true,
-            isSale: true,
-            bestSeller: false
-          };
-          products.unshift(newProduct);
-          productPayload = newProduct;
-        }
-
-        try {
-          localStorage.setItem('aiman_products', JSON.stringify(products));
-        } catch (storageErr) {
-          console.warn('localStorage quota warning:', storageErr);
-        }
-
-        // Instant Real-Time Cloud Sync to Firebase Firestore (syncs all phones & laptops live)
-        if (productPayload) {
-          ensureFirestore(async (db) => {
-            try {
-              const docId = String(productPayload.id);
-              await db.collection('products').doc(docId).set({
-                id: docId,
-                name: productPayload.title,
-                title: productPayload.title,
-                category: productPayload.category,
-                price: Number(productPayload.price) || 0,
-                costPrice: Number(productPayload.costPrice) || 0,
-                originalPrice: Number(productPayload.regularPrice) || (Number(productPayload.price) * 1.5),
-                regularPrice: Number(productPayload.regularPrice) || (Number(productPayload.price) * 1.5),
-                discount: Number(productPayload.discount) || 0,
-                image: productPayload.image || '',
-                gallery: productPayload.gallery || [],
-                isSoldOut: productPayload.stockStatus === 'sold-out',
-                isBooked: productPayload.stockStatus === 'booked',
-                inStock: productPayload.stockStatus === 'in-stock',
-                stockStatus: productPayload.stockStatus,
-                isNewArrival: Boolean(productPayload.isNew),
-                onSale: Boolean(productPayload.isSale),
-                isFeatured: Boolean(productPayload.bestSeller),
-                updatedAt: new Date().toISOString()
-              }, { merge: true });
-              console.log('⚡ [Firebase] Product synced to Firestore:', docId);
-            } catch (fsErr) {
-              console.warn('Firestore set error:', fsErr);
-            }
-          });
-
-          // Direct MongoDB Atlas API Sync
-          fetch('/api/products' + (editId ? `/${encodeURIComponent(editId)}` : ''), {
-            method: editId ? 'PUT' : 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(productPayload)
-          }).catch(apiErr => console.warn('MongoDB API sync warning:', apiErr));
-        }
-
-        window.AimanStore.resetProductForm();
-        renderProducts();
-        renderAdminProducts();
-        updateSalesDashboard();
-
-        alert(editId ? '✅ Product updated successfully on all devices!' : '🎉 New product added successfully! Amma ke mobile aur laptop sab par live ho gaya.');
-      } catch (err) {
-        console.error('Save product error:', err);
-        alert('Product save karte waqt masla: ' + err.message);
-      } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = origBtnText;
-        }
-      }
-    },
-
-    editProduct: function (id) {
-      const p = products.find(x => String(x.id) === String(id));
-      if (!p) return;
-
-      document.getElementById('editProductId').value = p.id;
-      document.getElementById('prodTitleInput').value = p.title;
-      document.getElementById('prodCategorySelect').value = p.category;
-      if (document.getElementById('prodStockStatusSelect')) {
-        document.getElementById('prodStockStatusSelect').value = p.stockStatus || 'in-stock';
-      }
-      document.getElementById('prodPriceInput').value = p.price;
-      if (document.getElementById('prodCostInput')) {
-        document.getElementById('prodCostInput').value = p.costPrice || '';
-      }
-      document.getElementById('prodRegPriceInput').value = p.regularPrice || '';
-      document.getElementById('prodDiscountInput').value = p.discount || '';
-      document.getElementById('prodImageInput').value = p.image;
-
-      const preview = document.getElementById('prodImagePreview');
-      const wrap = document.getElementById('prodImagePreviewWrap');
-      if (preview && wrap && p.image) {
-        preview.src = p.image;
-        wrap.style.display = 'flex';
-      }
-
-      // Populate Extra Gallery Slots
-      const gal = Array.isArray(p.gallery) ? p.gallery : (Array.isArray(p.images) ? p.images.slice(1) : []);
-      [1, 2, 3].forEach(slotNum => {
-        const imgVal = gal[slotNum - 1] || '';
-        const input = document.getElementById(`galInput${slotNum}`);
-        const prev = document.getElementById(`galPreview${slotNum}`);
-        const w = document.getElementById(`galPreviewWrap${slotNum}`);
-        if (input) input.value = imgVal;
-        if (prev && w) {
-          if (imgVal) {
-            prev.src = imgVal;
-            w.style.display = 'block';
-          } else {
-            w.style.display = 'none';
-          }
-        }
-      });
-
-      document.getElementById('productFormTitle').innerHTML = `<i class="fas fa-pen"></i> Edit Product: ${p.title}`;
-      document.getElementById('btnSubmitProduct').innerHTML = `<i class="fas fa-check"></i> Update Product`;
-      document.getElementById('btnResetProductForm').style.display = 'inline-flex';
-
-      document.getElementById('prodTitleInput').focus();
-    },
-
-    resetProductForm: function () {
-      document.getElementById('editProductId').value = '';
-      document.getElementById('prodTitleInput').value = '';
-      if (document.getElementById('prodStockStatusSelect')) {
-        document.getElementById('prodStockStatusSelect').value = 'in-stock';
-      }
-      document.getElementById('prodPriceInput').value = '';
-      if (document.getElementById('prodCostInput')) {
-        document.getElementById('prodCostInput').value = '';
-      }
-      document.getElementById('prodRegPriceInput').value = '';
-      document.getElementById('prodDiscountInput').value = '';
-      document.getElementById('prodImageInput').value = '';
-      const wrap = document.getElementById('prodImagePreviewWrap');
-      if (wrap) wrap.style.display = 'none';
-      const fileLabel = document.getElementById('prodUploadFileName');
-      if (fileLabel) fileLabel.textContent = 'No file selected';
-      const fileInput = document.getElementById('prodFileInput');
-      if (fileInput) fileInput.value = '';
-
-      // Reset Extra Gallery Slots
-      [1, 2, 3].forEach(slotNum => {
-        const input = document.getElementById(`galInput${slotNum}`);
-        const prev = document.getElementById(`galPreview${slotNum}`);
-        const w = document.getElementById(`galPreviewWrap${slotNum}`);
-        const fileIn = document.getElementById(`galFileInput${slotNum}`);
-        if (input) input.value = '';
-        if (prev) prev.src = '';
-        if (w) w.style.display = 'none';
-        if (fileIn) fileIn.value = '';
-      });
-
-      document.getElementById('productFormTitle').innerHTML = `<i class="fas fa-plus"></i> Add New Product to Website`;
-      document.getElementById('btnSubmitProduct').innerHTML = `<i class="fas fa-floppy-disk"></i> Save Product to Catalog`;
-      document.getElementById('btnResetProductForm').style.display = 'none';
-    },
-
-    deleteProduct: async function (id) {
-      if (confirm('Are you sure you want to delete this product from the website?')) {
-        products = products.filter(x => String(x.id) !== String(id));
-        try {
-          localStorage.setItem('aiman_products', JSON.stringify(products));
-        } catch (e) {}
-
-        renderProducts();
-        renderAdminProducts();
-        updateSalesDashboard();
-
-        // Delete from Firestore Real-Time Cloud (syncs all connected devices)
-        ensureFirestore(async (db) => {
-          try {
-            await db.collection('products').doc(String(id)).delete();
-            console.log('⚡ [Firebase] Deleted from Firestore:', id);
-          } catch (err) {
-            console.warn('Firestore delete note:', err.message);
-          }
-        });
-
-        // Direct MongoDB Atlas API Delete
-        fetch(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' })
-          .catch(e => console.warn('MongoDB API delete note:', e));
-      }
-    },
-
-    // Hero Slider & Announcement Management
-    updateSlidePreview: function (idx, url) {
-      const preview = document.getElementById(`adminSlidePreview_${idx}`);
-      if (preview && url) {
-        preview.src = url;
-      }
-    },
-
-    setSlidePreset: function (idx, desktopUrl, mobileUrl, title) {
-      const dInput = document.getElementById(`slideDesktop_${idx}`);
-      const mInput = document.getElementById(`slideMobile_${idx}`);
-      const tInput = document.getElementById(`slideTitle_${idx}`);
-      const hTitle = document.getElementById(`adminSlideHeaderTitle_${idx}`);
-      const preview = document.getElementById(`adminSlidePreview_${idx}`);
-
-      if (dInput) dInput.value = desktopUrl;
-      if (mInput) mInput.value = mobileUrl || desktopUrl;
-      if (tInput && title) tInput.value = title;
-      if (hTitle && title) hTitle.textContent = title;
-      if (preview) preview.src = desktopUrl;
-    },
-
-    handleSlideFileUpload: async function (idx, e) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-
-      const nameLabel = document.getElementById(`slideFileName_${idx}`);
-      if (nameLabel) nameLabel.innerHTML = `<i class="fas fa-spinner fa-spin" style="color:#0f766e;"></i> Uploading & Saving...`;
-
-      const dInput = document.getElementById(`slideDesktop_${idx}`);
-      const mInput = document.getElementById(`slideMobile_${idx}`);
-      const preview = document.getElementById(`adminSlidePreview_${idx}`);
-
-      try {
-        const compressedBase64 = await compressImageFile(file, 1200, 0.72);
-
-        if (dInput) dInput.value = compressedBase64;
-        if (mInput) mInput.value = compressedBase64;
-        if (preview) {
-          if (preview.tagName === 'IMG') {
-            preview.src = compressedBase64;
-          } else {
-            preview.outerHTML = `<img id="adminSlidePreview_${idx}" src="${compressedBase64}" alt="Slide ${idx + 1} Preview">`;
-          }
-        }
-
-        // Upload to server storage
-        let finalUrl = compressedBase64;
-        try {
-          finalUrl = await uploadImageToServer(compressedBase64, `slide_${idx}_${Date.now()}`);
-          if (dInput) dInput.value = finalUrl;
-          if (mInput) mInput.value = finalUrl;
-          const newPreview = document.getElementById(`adminSlidePreview_${idx}`);
-          if (newPreview && newPreview.tagName === 'IMG') newPreview.src = finalUrl;
-        } catch (uploadErr) {
-          console.warn('Hero upload fallback:', uploadErr);
-        }
-
-        const currentSlides = [...getActiveBannerSlides()];
-        if (currentSlides && currentSlides[idx]) {
-          const slide = currentSlides[idx];
-          slide.id = slide.id || ('slide-' + (idx + 1));
-          slide.desktopImg = finalUrl;
-          slide.mobileImg = finalUrl;
-          slide.order = idx;
-
-          heroSettings = heroSettings || {};
-          heroSettings.bannerSlides = currentSlides;
-          try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-
-          // Dual Persist: MongoDB & Server settings
-          fetch('/api/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: 'heroSettings', value: heroSettings })
-          }).catch(err => console.warn('Hero settings API warning:', err));
-
-          ensureFirestore((db) => {
-            db.collection('hero_slides').doc(slide.id).set({
-              id: slide.id,
-              title: slide.title || `Slide ${idx + 1}`,
-              desktopImg: finalUrl,
-              mobileImg: finalUrl,
-              category: slide.category || 'all',
-              order: idx,
-              updatedAt: new Date().toISOString()
-            }, { merge: true }).catch(() => {});
-
-            db.collection('settings').doc('hero').set({ bannerSlides: currentSlides }, { merge: true })
-              .catch(() => {});
-          });
-
-          if (nameLabel) nameLabel.innerHTML = `<i class="fas fa-circle-check" style="color:#10b981;"></i> Cloud & Database Synced`;
-          renderHeroSlider();
-        }
-      } catch (err) {
-        console.error('Slide upload error:', err);
-        if (nameLabel) nameLabel.innerHTML = `<i class="fas fa-circle-exclamation" style="color:#ef4444;"></i> Upload failed`;
-      }
-    },
-
-    addNewHeroBanner: function () {
-      const currentSlides = [...getActiveBannerSlides()];
-      const newId = 'slide-' + Date.now();
-      const newSlide = {
-        id: newId,
-        title: 'New Bohra Couture Showcase',
-        desktopImg: '',
-        mobileImg: '',
-        category: 'all',
-        order: currentSlides.length
-      };
-      currentSlides.push(newSlide);
-
-      heroSettings = heroSettings || {};
-      heroSettings.bannerSlides = currentSlides;
-      try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-
-      fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: 'heroSettings', value: heroSettings })
-      }).catch(() => {});
-
-      ensureFirestore((db) => {
-        db.collection('hero_slides').doc(newId).set(newSlide)
-          .then(() => console.log(`⚡ [Firebase] New hero slide ${newId} created in Firestore`))
-          .catch(err => console.warn('Firestore hero banner add note:', err));
-        db.collection('settings').doc('hero').set({ bannerSlides: currentSlides }, { merge: true })
-          .catch(() => {});
-      });
-
-      renderAdminHeroSlides();
-      renderHeroSlider();
-      startHeroSlider();
-      alert('✨ Naya slide add ho gaya! Aap iski image, title, aur category abhi upload/set kar sakte hain.');
-    },
-
-    deleteHeroBanner: function (idx) {
-      const currentSlides = [...getActiveBannerSlides()];
-      if (currentSlides.length <= 1) {
-        alert('Kam se kam 1 hero banner slide website par hona lazmi hai.');
-        return;
-      }
-      if (confirm(`Slide ${idx + 1} ko delete karna chahte hain?`)) {
-        const deletedSlide = currentSlides.splice(idx, 1)[0];
-        heroSettings = heroSettings || {};
-        heroSettings.bannerSlides = currentSlides;
-        try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-
-        fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'heroSettings', value: heroSettings })
-        }).catch(() => {});
-
-        ensureFirestore((db) => {
-          if (deletedSlide && deletedSlide.id) {
-            db.collection('hero_slides').doc(deletedSlide.id).delete()
-              .then(() => console.log(`⚡ [Firebase] Hero slide ${deletedSlide.id} deleted from Firestore`))
-              .catch(err => console.warn('Firestore hero banner delete note:', err));
-          }
-          db.collection('settings').doc('hero').set({ bannerSlides: currentSlides }, { merge: true })
-            .catch(() => {});
-        });
-
-        currentSlideIndex = 0;
-        renderAdminHeroSlides();
-        renderHeroSlider();
-        startHeroSlider();
-      }
-    },
-
-    saveHeroBanners: async function (e) {
-      if (e) e.preventDefault();
-      const currentSlides = getActiveBannerSlides();
-      const newSlides = [];
-
-      for (let i = 0; i < currentSlides.length; i++) {
-        const titleEl = document.getElementById(`slideTitle_${i}`);
-        const dEl = document.getElementById(`slideDesktop_${i}`);
-        const mEl = document.getElementById(`slideMobile_${i}`);
-        const cEl = document.getElementById(`slideCategory_${i}`);
-
-        const id = currentSlides[i].id || ('slide-' + (i + 1));
-        const title = titleEl ? titleEl.value.trim() : `Slide ${i + 1}`;
-        let desktopImg = dEl ? dEl.value.trim() : '';
-        let mobileImg = (mEl && mEl.value.trim()) ? mEl.value.trim() : desktopImg;
-        const category = cEl ? cEl.value : 'all';
-
-        if (desktopImg && desktopImg.startsWith('data:image')) {
-          try {
-            desktopImg = await uploadImageToServer(desktopImg, `slide_${i}_${Date.now()}`);
-          } catch (err) {}
-        }
-        if (mobileImg && mobileImg.startsWith('data:image')) {
-          try {
-            mobileImg = await uploadImageToServer(mobileImg, `slide_mob_${i}_${Date.now()}`);
-          } catch (err) {}
-        }
-
-        newSlides.push({
-          id,
-          title,
-          desktopImg,
-          mobileImg,
-          category,
-          order: i,
-          updatedAt: new Date().toISOString()
-        });
-      }
-
-      heroSettings = heroSettings || {};
-      heroSettings.bannerSlides = newSlides;
-      try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-
-      // Save to MongoDB / backend API
-      try {
-        await fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'heroSettings', value: heroSettings })
-        });
-      } catch (err) {
-        console.warn('Hero settings sync note:', err);
-      }
-
-      // Save directly to Firebase Firestore
-      ensureFirestore((db) => {
-        newSlides.forEach(s => {
-          db.collection('hero_slides').doc(s.id).set(s, { merge: true })
-            .catch(err => console.warn(`Slide ${s.id} save note:`, err));
-        });
-        db.collection('settings').doc('hero').set({ bannerSlides: newSlides }, { merge: true })
-          .then(() => console.log('⚡ [Firebase] Hero banners saved to Firestore'))
-          .catch(err => console.warn('Firestore hero banners save note:', err));
-      });
-
-      currentSlideIndex = 0;
-      renderHeroSlider();
-      startHeroSlider();
-      renderAdminHeroSlides();
-
-      alert('🎉 Hero Banners saved & published live successfully on all devices!');
-    },
-
-    resetHeroBannersToDefault: function () {
-      if (confirm('Hero Banners ko initial clean atelier banner par reset karein?')) {
-        heroSettings = heroSettings || {};
-        heroSettings.bannerSlides = [...defaultBannerSlides];
-        try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-
-        fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'heroSettings', value: heroSettings })
-        }).catch(() => {});
-
-        ensureFirestore((db) => {
-          db.collection('hero_slides').get().then(snap => {
-            snap.forEach(d => d.ref.delete());
-            db.collection('hero_slides').doc('slide-1').set(defaultBannerSlides[0]);
-          }).catch(() => {});
-          db.collection('settings').doc('hero').set({ bannerSlides: defaultBannerSlides }, { merge: true })
-            .catch(err => console.warn('Firestore reset hero banners note:', err));
-        });
-
-        currentSlideIndex = 0;
-        renderHeroSlider();
-        startHeroSlider();
-        renderAdminHeroSlides();
-
-        alert('✅ Hero Banners reset to clean atelier template.');
-      }
-    },
-
-    saveAnnouncement: function (e) {
-      e.preventDefault();
-      const text = document.getElementById('announcementTextInput').value.trim();
-      heroSettings = heroSettings || {};
-      heroSettings.announcement = text;
-      try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-
-      const marquee = document.getElementById('marqueeTrack');
-      if (marquee) {
-        marquee.innerHTML = `<div class="marquee-item">${text}</div>`.repeat(5);
-      }
-      const badge = document.getElementById('announcementLiveBadge');
-      if (badge) badge.textContent = text;
-
-      // Save to MongoDB / backend API
-      fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: 'heroSettings', value: heroSettings })
-      }).catch(() => {});
-
-      // Save directly to Firebase Firestore
-      ensureFirestore((db) => {
-        db.collection('settings').doc('hero').set({ announcement: text }, { merge: true })
-          .then(() => console.log('⚡ [Firebase] Announcement saved to Firestore'))
-          .catch(err => console.warn('Firestore announcement save note:', err));
-      });
-
-      alert('✅ Top Red Announcement Bar updated live!');
-    },
-
-    // Shop By Category — Moving Cards Pictures Management
-    handleCategoryCardUpload: async function (idx, e) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-
-      const nameLabel = document.getElementById(`catCardFileName_${idx}`);
-      if (nameLabel) nameLabel.innerHTML = `<i class="fas fa-spinner fa-spin" style="color:#0f766e;"></i> Uploading...`;
-
-      try {
-        const compressedBase64 = await compressImageFile(file, 900, 0.78);
-        updateCategoryCardPreview(idx, compressedBase64);
-
-        const input = document.getElementById(`catCardImgInput_${idx}`);
-        if (input) input.value = compressedBase64;
-
-        // Upload to server disk storage for permanent persistent URL
-        let finalUrl = compressedBase64;
-        try {
-          finalUrl = await uploadImageToServer(compressedBase64, `cat_${idx}_${Date.now()}`);
-          if (input) input.value = finalUrl;
-          updateCategoryCardPreview(idx, finalUrl);
-        } catch (uploadErr) {
-          console.warn('Server cat upload fallback:', uploadErr);
-        }
-
-        const currentCards = (categoryCards && categoryCards.length > 0) ? categoryCards : defaultCategoryCards;
-        if (currentCards && currentCards[idx]) {
-          currentCards[idx].image = finalUrl;
-          categoryCards = currentCards;
-          try { localStorage.setItem('aiman_category_cards', JSON.stringify(categoryCards)); } catch (e) {}
-
-          // Dual Persist: MongoDB & Server settings
-          fetch('/api/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: 'categoryCards', value: categoryCards })
-          }).catch(err => console.warn('Category sync error:', err));
-
-          ensureFirestore((db) => {
-            db.collection('settings').doc('category_cards').set({ cards: currentCards }, { merge: true })
-              .catch(err => console.warn('Firestore cat card note:', err));
-          });
-
-          renderCategoryCards();
-          if (nameLabel) nameLabel.innerHTML = `<i class="fas fa-circle-check" style="color:#0f766e;"></i> Live Synced`;
-        }
-      } catch (err) {
-        alert('Error reading image: ' + err.message);
-        if (nameLabel) nameLabel.textContent = 'Error';
-      }
-    },
-
-    previewCategoryCard: function (idx) {
-      const input = document.getElementById(`catCardImgInput_${idx}`);
-      if (input) {
-        const val = input.value.trim();
-        updateCategoryCardPreview(idx, val);
-      }
-    },
-
-    saveCategoryCards: async function (e) {
-      if (e) e.preventDefault();
-      const currentCards = (categoryCards && categoryCards.length > 0) ? categoryCards : defaultCategoryCards;
-      const updated = [];
-
-      for (let idx = 0; idx < currentCards.length; idx++) {
-        const input = document.getElementById(`catCardImgInput_${idx}`);
-        let imgVal = (input && input.value.trim()) ? input.value.trim() : (currentCards[idx].image || '');
-        if (imgVal && imgVal.startsWith('data:image')) {
-          try {
-            imgVal = await uploadImageToServer(imgVal, `cat_${idx}_${Date.now()}`);
-          } catch (e) {}
-        }
-        updated.push({
-          ...currentCards[idx],
-          image: imgVal
-        });
-      }
-
-      categoryCards = updated;
-      try {
-        localStorage.setItem('aiman_category_cards', JSON.stringify(categoryCards));
-      } catch (storageErr) {
-        console.warn('localStorage quota note:', storageErr);
-      }
-
-      // Save to MongoDB / backend API
-      try {
-        await fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'categoryCards', value: categoryCards })
-        });
-      } catch (apiErr) {
-        console.warn('Settings API sync note:', apiErr);
-      }
-
-      // Save directly to Firebase Firestore
-      ensureFirestore((db) => {
-        db.collection('settings').doc('category_cards').set({ cards: updated }, { merge: true })
-          .catch(err => console.warn('Firestore category cards save note:', err));
-      });
-
-      renderCategoryCards();
-      renderAdminCategoryCards();
-      alert('🎉 Shop By Category ki pictures kamyabi se update aur sab devices par live publish ho gayin!');
-    },
-
-    resetCategoryCardsToDefault: function () {
-      if (confirm('Shop By Category ki pictures ko default par reset karna chahte hain?')) {
-        categoryCards = JSON.parse(JSON.stringify(defaultCategoryCards));
-        try {
-          localStorage.setItem('aiman_category_cards', JSON.stringify(categoryCards));
-        } catch (e) {}
-
-        fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'categoryCards', value: defaultCategoryCards })
-        }).catch(() => {});
-
-        ensureFirestore((db) => {
-          db.collection('settings').doc('category_cards').set({ cards: defaultCategoryCards }, { merge: true })
-            .catch(err => console.warn('Firestore reset category cards note:', err));
-        });
-
-        renderCategoryCards();
-        renderAdminCategoryCards();
-        alert('✅ Category pictures default par reset ho gayin.');
-      }
-    },
-
+    // Storefront Hero Slider Controls
     nextSlide: function () {
       const slides = getActiveBannerSlides();
       if (slides.length <= 1) return;
@@ -3647,154 +2174,91 @@
       startHeroSlider();
     },
 
-    syncCloudNow: async function () {
-      const badge = document.getElementById('adminCloudSyncBadge');
-      if (badge) badge.innerHTML = `<i class="fas fa-spinner fa-spin" style="color:#eab308;"></i> Database Syncing...`;
-      
-      // 1. Instant sync from Node.js & MongoDB Server
-      fetchLocalApiProducts();
-      fetchLocalApiSales();
-      fetchLocalApiSettings();
-
-      try {
-        const db = getDb();
-        if (!db) {
-          if (badge) badge.innerHTML = `<i class="fas fa-circle-check" style="color:#10b981;"></i> Synced with Database (${products.length} items, ${salesLedger.length} sales)`;
-          return;
-        }
-
-        // 1. Fetch products
-        const pSnap = await db.collection('products').get();
-        const firestoreList = [];
-        pSnap.forEach(doc => {
-          const d = doc.data();
-          if (d && (d.title || d.name)) {
-            firestoreList.push({
-              id: d.id || doc.id,
-              title: d.title || d.name || 'Bohra Libas Ensemble',
-              name: d.title || d.name || 'Bohra Libas Ensemble',
-              category: normalizeCategory(d.category),
-              price: Number(d.price) || 0,
-              regularPrice: Number(d.regularPrice || d.originalPrice) || 0,
-              discount: Number(d.discount) || 0,
-              image: d.image || FALLBACK_PRODUCT_IMAGE,
-              imageStyle: d.imageStyle || '',
-              gallery: Array.isArray(d.gallery) ? d.gallery : (Array.isArray(d.galleryImages) ? d.galleryImages : []),
-              stockStatus: d.stockStatus || (d.isSoldOut ? 'sold-out' : (d.isBooked ? 'booked' : 'in-stock')),
-              isNew: Boolean(d.isNew ?? d.isNewArrival),
-              isSale: Boolean(d.isSale ?? d.onSale),
-              bestSeller: Boolean(d.bestSeller ?? d.isFeatured)
-            });
-          }
-        });
-        if (firestoreList.length > 0) {
-          products = firestoreList;
-          try { localStorage.setItem('aiman_products', JSON.stringify(products)); } catch (e) {}
-          renderProducts();
-          renderAdminProducts();
-        }
-
-        // 2. Fetch sales
-        const sSnap = await db.collection('sales').get();
-        const fsSales = [];
-        sSnap.forEach(doc => {
-          const s = doc.data();
-          if (s) {
-            const amt = Number(s.totalRevenue ?? s.amount ?? s.sellingPrice ?? 0);
-            const cost = Number(s.costPrice ?? s.unitCost ?? s.totalCost ?? 0);
-            const profit = s.netProfit !== undefined ? Number(s.netProfit) : (s.profit !== undefined ? Number(s.profit) : (amt - cost));
-            fsSales.push({
-              id: s.id || doc.id,
-              date: s.date || new Date().toISOString().split('T')[0],
-              productName: s.productName || 'Bohra Rida',
-              customerName: s.customerName || s.customerName || 'Customer',
-              phone: s.customerPhone || s.phone || '',
-              amount: amt,
-              sellingPrice: amt,
-              costPrice: cost,
-              unitCost: cost,
-              totalCost: cost,
-              totalRevenue: amt,
-              netProfit: profit,
-              profit: profit,
-              profitMargin: amt > 0 ? Number(((profit / amt) * 100).toFixed(1)) : 0,
-              paymentMethod: s.paymentMethod || 'Cash on Delivery (COD)',
-              status: s.status || 'Delivered'
-            });
-          }
-        });
-        fsSales.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        salesLedger = fsSales;
-        try { localStorage.setItem('aiman_sales', JSON.stringify(salesLedger)); } catch (e) {}
-        updateSalesDashboard();
-
-        // 3. Category cards
-        const catDoc = await db.collection('settings').doc('category_cards').get();
-        if (catDoc && catDoc.exists) {
-          const cd = catDoc.data();
-          if (cd && Array.isArray(cd.cards) && cd.cards.length > 0) {
-            categoryCards = cd.cards;
-            try { localStorage.setItem('aiman_category_cards', JSON.stringify(categoryCards)); } catch (e) {}
-            renderCategoryCards();
-            renderAdminCategoryCards();
-          }
-        }
-
-        // 4. Hero slides & settings
-        const slidesSnap = await db.collection('hero_slides').get();
-        if (!slidesSnap.empty) {
-          const fsSlides = [];
-          slidesSnap.forEach(d => {
-            const s = d.data();
-            if (s) {
-              fsSlides.push({
-                id: s.id || d.id,
-                title: s.title || 'Aiman Collection',
-                desktopImg: (s.desktopImg && s.desktopImg.startsWith('images/') && !s.desktopImg.startsWith('images/uploads')) ? '' : (s.desktopImg || ''),
-                mobileImg: (s.mobileImg && s.mobileImg.startsWith('images/') && !s.mobileImg.startsWith('images/uploads')) ? '' : (s.mobileImg || ''),
-                category: s.category || 'all',
-                order: (typeof s.order === 'number') ? s.order : 999
-              });
-            }
-          });
-          if (fsSlides.length > 0) {
-            fsSlides.sort((a, b) => a.order - b.order);
-            heroSettings = heroSettings || {};
-            heroSettings.bannerSlides = fsSlides;
-          }
-        }
-
-        const heroDoc = await db.collection('settings').doc('hero').get();
-        if (heroDoc && heroDoc.exists) {
-          const hd = heroDoc.data();
-          if (hd) {
-            heroSettings = heroSettings || {};
-            if ((!heroSettings.bannerSlides || heroSettings.bannerSlides.length === 0) && Array.isArray(hd.bannerSlides) && hd.bannerSlides.length > 0) {
-              heroSettings.bannerSlides = hd.bannerSlides;
-            }
-            if (hd.announcement) heroSettings.announcement = hd.announcement;
-            try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-            applyHeroSettings();
-            renderAdminHeroSlides();
-          }
-        }
-
-        if (badge) {
-          badge.innerHTML = `<i class="fas fa-circle-check" style="color:#10b981;"></i> Cloud Synced (${products.length} items, ${salesLedger.length} sales)`;
-        }
-      } catch (err) {
-        console.warn('Manual syncCloudNow error:', err);
-        if (badge) badge.innerHTML = `<i class="fas fa-circle-exclamation" style="color:#ef4444;"></i> Cloud Sync Retry`;
-      }
+    // Shared Bridge for admin.js
+    _bridge: {
+      getState: function () {
+        return {
+          products,
+          salesLedger,
+          expensesList,
+          ordersList,
+          reviewsList,
+          stitchingList,
+          heroSettings,
+          categoryCards,
+          defaultBannerSlides,
+          defaultCategoryCards,
+          defaultPhone,
+          FALLBACK_PRODUCT_IMAGE
+        };
+      },
+      setProducts: function (list) {
+        products = Array.isArray(list) ? list : [];
+        safeSetLocalStorage('aiman_products', products);
+        AimanIDB.set('products', products);
+      },
+      setSalesLedger: function (list) {
+        salesLedger = Array.isArray(list) ? list : [];
+        safeSetLocalStorage('aiman_sales', salesLedger);
+        AimanIDB.set('sales', salesLedger);
+      },
+      setExpenses: function (list) {
+        expensesList = Array.isArray(list) ? list : [];
+        AimanIDB.set('expenses', expensesList);
+      },
+      setOrders: function (list) {
+        ordersList = Array.isArray(list) ? list : [];
+      },
+      setReviews: function (list) {
+        reviewsList = Array.isArray(list) ? list : [];
+      },
+      setStitching: function (list) {
+        stitchingList = Array.isArray(list) ? list : [];
+      },
+      setHeroSettings: function (val) {
+        heroSettings = val;
+        safeSetLocalStorage('aiman_hero_settings', heroSettings);
+        AimanIDB.set('heroSettings', heroSettings);
+      },
+      setCategoryCards: function (val) {
+        categoryCards = val;
+        safeSetLocalStorage('aiman_category_cards', categoryCards);
+        AimanIDB.set('categoryCards', categoryCards);
+      },
+      setSlideIndex: function (i) {
+        currentSlideIndex = Number(i) || 0;
+      },
+      getActiveBannerSlides,
+      renderProducts,
+      renderHeroSlider,
+      renderCategoryCards,
+      applyHeroSettings,
+      startHeroSlider,
+      stopHeroSlider,
+      normalizeCategory,
+      compressImageWithInfo,
+      compressImageFile,
+      uploadImageToServer,
+      updateCategoryCardPreview,
+      escapeHtml,
+      fetchLocalApiProducts: () => fetchLocalApiProducts(),
+      fetchLocalApiSales: () => fetchLocalApiSales(),
+      fetchLocalApiSettings: () => fetchLocalApiSettings(),
+      fetchAdminExtras: () => fetchAdminExtras(),
+      setAdminDirty: (key, dirty) => { adminDirtyFlags[key] = Boolean(dirty); }
     }
   };
 
   // Keyboard and hover controls
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      const subOpen = ['adminConfirmModal', 'adminQuickSaleModal', 'adminEditSaleModal', 'adminAuthModal']
+        .some(id => { const el = document.getElementById(id); return el && el.style.display === 'flex'; });
       window.AimanStore.closeSearchModal();
       window.AimanStore.closeQuickView();
-      window.AimanStore.closeAdminSuite();
+      if (!subOpen && typeof window.AimanStore.closeAdminSuite === 'function') {
+        window.AimanStore.closeAdminSuite();
+      }
       window.AimanStore.closeCartDrawer();
       window.AimanStore.closeReviewModal();
       const zoom = document.getElementById('imageZoomModal');
@@ -3853,226 +2317,20 @@
     });
   }
 
-  /* --------------------------------------------------------------------------
-     FIREBASE FIRESTORE REAL-TIME SYNCHRONIZATION (SINGLE SOURCE OF TRUTH)
-     Live listeners: Real-time update across all devices without page refresh!
-     -------------------------------------------------------------------------- */
-  let unsubscribeFirestore = null;
-  function setupFirestoreRealtimeSync() {
-    const syncBadge = document.getElementById('adminCloudSyncBadge');
-    if (syncBadge) {
-      syncBadge.innerHTML = `<i class="fas fa-database" style="color:#10b981;"></i> Cloud Sync: MongoDB Atlas Active`;
-    }
-    if (typeof window === 'undefined' || !window.firebase) return;
+  // Smart lightweight sync state (prevents 5MB/8s polling & form overwrites)
+  const adminDirtyFlags = { hero: false, categoryCards: false, productForm: false, saleForm: false };
+  const lastSyncMeta = { productsKey: null, salesKey: null, settingsKey: null, expensesCount: null, ordersCount: null };
 
-    ensureFirestore(db => {
-      // Detach previous listeners if already attached to prevent duplicates
-      if (typeof unsubscribeFirestore === 'function') {
-        try { unsubscribeFirestore(); } catch (e) {}
-      }
+  function isAdminPanelVisible() {
+    const modal = document.getElementById('adminSuiteModal');
+    return Boolean(modal && modal.style.display && modal.style.display !== 'none');
+  }
 
-      const unsubs = [];
-
-      try {
-        // 1. Real-time Products Listener (Pure Source of Truth)
-        const unsubProd = db.collection('products').onSnapshot(snapshot => {
-          if (!snapshot) return;
-          const firestoreList = [];
-          snapshot.forEach(doc => {
-            const d = doc.data();
-            if (d && (d.title || d.name)) {
-              firestoreList.push({
-                id: d.id || doc.id,
-                title: d.title || d.name || 'Bohra Libas Ensemble',
-                name: d.title || d.name || 'Bohra Libas Ensemble',
-                category: normalizeCategory(d.category),
-                price: Number(d.price) || 0,
-                costPrice: Number(d.costPrice) || 0,
-                regularPrice: Number(d.regularPrice || d.originalPrice) || 0,
-                discount: Number(d.discount) || 0,
-                image: (d.image && d.image.startsWith('data:image') && knownImageMap[d.id || doc.id]) ? knownImageMap[d.id || doc.id] : (d.image || FALLBACK_PRODUCT_IMAGE),
-                imageStyle: d.imageStyle || '',
-                gallery: Array.isArray(d.gallery) ? d.gallery : (Array.isArray(d.galleryImages) ? d.galleryImages : []),
-                stockStatus: d.stockStatus || (d.isSoldOut ? 'sold-out' : (d.isBooked ? 'booked' : 'in-stock')),
-                isNew: Boolean(d.isNew ?? d.isNewArrival),
-                isSale: Boolean(d.isSale ?? d.onSale),
-                bestSeller: Boolean(d.bestSeller ?? d.isFeatured)
-              });
-            }
-          });
-
-          // Only sync if Firestore actually has products (never wipe out MongoDB Atlas catalog!)
-          if (firestoreList.length > 0) {
-            products = firestoreList;
-            try {
-              localStorage.setItem('aiman_products', JSON.stringify(products));
-            } catch (storageErr) {}
-
-            renderProducts();
-            renderAdminProducts();
-            updateSalesDashboard();
-            console.log(`⚡ [Real-Time Sync] ${firestoreList.length} products synced live from Firebase Firestore`);
-          }
-        }, err => {
-          console.warn('Firestore products onSnapshot notice:', err.message);
-        });
-        unsubs.push(unsubProd);
-
-        // 2. Real-time Category Cards Listener
-        const unsubCats = db.collection('settings').doc('category_cards').onSnapshot(doc => {
-          if (doc && doc.exists) {
-            const data = doc.data();
-            if (data && Array.isArray(data.cards) && data.cards.length > 0) {
-              categoryCards = data.cards;
-              try {
-                localStorage.setItem('aiman_category_cards', JSON.stringify(categoryCards));
-              } catch (e) {}
-              renderCategoryCards();
-              renderAdminCategoryCards();
-              console.log('⚡ [Real-Time Sync] Category cards updated from Firestore');
-            }
-          }
-        }, err => console.warn('Firestore category_cards notice:', err.message));
-        unsubs.push(unsubCats);
-
-        // 3a. Real-time Hero Slides Collection Listener (Dedicated Collection - Instant Sync)
-        const unsubHeroSlides = db.collection('hero_slides').onSnapshot(snapshot => {
-          if (!snapshot || snapshot.empty) return;
-          const fsSlides = [];
-          snapshot.forEach(doc => {
-            const s = doc.data();
-            if (s) {
-              fsSlides.push({
-                id: s.id || doc.id,
-                title: s.title || 'Aiman Collection',
-                desktopImg: (s.desktopImg && s.desktopImg.startsWith('images/') && !s.desktopImg.startsWith('images/uploads')) ? '' : (s.desktopImg || ''),
-                mobileImg: (s.mobileImg && s.mobileImg.startsWith('images/') && !s.mobileImg.startsWith('images/uploads')) ? '' : (s.mobileImg || ''),
-                category: s.category || 'all',
-                order: (typeof s.order === 'number') ? s.order : 999
-              });
-            }
-          });
-
-          if (fsSlides.length > 0) {
-            fsSlides.sort((a, b) => a.order - b.order);
-            heroSettings = heroSettings || {};
-            heroSettings.bannerSlides = fsSlides;
-            try {
-              localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings));
-            } catch (e) {}
-            renderHeroSlider();
-            renderAdminHeroSlides();
-            console.log(`⚡ [Real-Time Sync] ${fsSlides.length} hero slides updated live from Firestore`);
-          }
-        }, err => console.warn('Firestore hero_slides notice:', err.message));
-        unsubs.push(unsubHeroSlides);
-
-        // 3b. Real-time Hero Settings Listener (Announcement Bar & fallback)
-        const unsubHero = db.collection('settings').doc('hero').onSnapshot(doc => {
-          if (doc && doc.exists) {
-            const data = doc.data();
-            if (data) {
-              heroSettings = heroSettings || {};
-              let updated = false;
-              if (data.announcement && data.announcement !== heroSettings.announcement) {
-                heroSettings.announcement = data.announcement;
-                updated = true;
-              }
-              if ((!heroSettings.bannerSlides || heroSettings.bannerSlides.length === 0) && Array.isArray(data.bannerSlides) && data.bannerSlides.length > 0) {
-                heroSettings.bannerSlides = data.bannerSlides.map(s => ({
-                  ...s,
-                  desktopImg: (s.desktopImg && s.desktopImg.startsWith('images/') && !s.desktopImg.startsWith('images/uploads')) ? '' : (s.desktopImg || ''),
-                  mobileImg: (s.mobileImg && s.mobileImg.startsWith('images/') && !s.mobileImg.startsWith('images/uploads')) ? '' : (s.mobileImg || '')
-                }));
-                updated = true;
-              }
-              if (updated) {
-                try {
-                  localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings));
-                } catch (e) {}
-                applyHeroSettings();
-                renderAdminHeroSlides();
-                console.log('⚡ [Real-Time Sync] Hero announcement updated from Firestore');
-              }
-            }
-          }
-        }, err => console.warn('Firestore hero notice:', err.message));
-        unsubs.push(unsubHero);
-
-        // 4. Real-time Sales Ledger Listener (Exact Reflection: Syncs deletes everywhere!)
-        const unsubSales = db.collection('sales').onSnapshot(snapshot => {
-          if (!snapshot) return;
-          const fsSales = [];
-          snapshot.forEach(doc => {
-            const s = doc.data();
-            if (s) {
-              const amt = Number(s.totalRevenue ?? s.amount ?? s.sellingPrice ?? 0);
-              const cost = Number(s.costPrice ?? s.unitCost ?? s.totalCost ?? 0);
-              const profit = s.netProfit !== undefined ? Number(s.netProfit) : (s.profit !== undefined ? Number(s.profit) : (amt - cost));
-              fsSales.push({
-                id: s.id || doc.id,
-                date: s.date || new Date().toISOString().split('T')[0],
-                productName: s.productName || 'Bohra Rida',
-                customerName: s.customerName || 'Customer',
-                phone: s.customerPhone || s.phone || '',
-                amount: amt,
-                sellingPrice: amt,
-                costPrice: cost,
-                unitCost: cost,
-                totalCost: cost,
-                totalRevenue: amt,
-                netProfit: profit,
-                profit: profit,
-                profitMargin: amt > 0 ? Number(((profit / amt) * 100).toFixed(1)) : 0,
-                paymentMethod: s.paymentMethod || 'Cash on Delivery (COD)',
-                status: s.status || 'Delivered'
-              });
-            }
-          });
-
-          // Sort latest first
-          fsSales.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-          // Exact cloud sync: only update if Firestore actually has sales records
-          if (fsSales.length > 0) {
-            salesLedger = fsSales;
-            try {
-              localStorage.setItem('aiman_sales', JSON.stringify(salesLedger));
-            } catch (e) {}
-            updateSalesDashboard();
-            console.log(`⚡ [Real-Time Sync] ${fsSales.length} sales synced live from Firebase Firestore`);
-          }
-        }, err => console.warn('Firestore sales notice:', err.message));
-        unsubs.push(unsubSales);
-
-        // 5. Real-time Customer Reviews Listener
-        const unsubReviews = db.collection('reviews').onSnapshot(snapshot => {
-          if (!snapshot) return;
-          snapshot.forEach(doc => {
-            const data = doc.data();
-            if (data && Array.isArray(data.reviews)) {
-              productReviews[doc.id] = data.reviews;
-            }
-          });
-          try {
-            localStorage.setItem('aiman_reviews', JSON.stringify(productReviews));
-          } catch (e) {}
-        }, err => console.warn('Firestore reviews notice:', err.message));
-        unsubs.push(unsubReviews);
-
-        unsubscribeFirestore = () => {
-          unsubs.forEach(fn => { try { if (typeof fn === 'function') fn(); } catch (e) {} });
-        };
-
-        const syncBadge = document.getElementById('adminCloudSyncBadge');
-        if (syncBadge) {
-          syncBadge.innerHTML = `<i class="fas fa-circle-check" style="color:#10b981;"></i> Cloud Sync: Live Connected`;
-        }
-
-      } catch (e) {
-        console.warn('setupFirestoreRealtimeSync error:', e);
-      }
-    });
+  function isAdminEditingInput() {
+    const ae = document.activeElement;
+    if (!ae) return false;
+    const modal = document.getElementById('adminSuiteModal');
+    return Boolean(modal && modal.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA'));
   }
 
   // Strict Zero Horizontal Drift Lock for Mobile
@@ -4095,91 +2353,207 @@
   window.addEventListener('orientationchange', lockZeroHorizontalScroll);
 
   // Dedicated MongoDB Atlas Real-Time Catalog & Image Sync
-  function fetchLocalApiProducts() {
-    if (typeof fetch === 'function') {
-      fetch('/api/products')
-        .then(res => res.ok ? res.json() : null)
-        .then(res => {
-          const list = Array.isArray(res) ? res : (res && Array.isArray(res.data) ? res.data : []);
-          if (list.length > 0) {
-            const cleanList = list.map(d => ({
-              id: d.id,
-              title: d.title || d.name || 'Bohra Libas Ensemble',
-              name: d.title || d.name || 'Bohra Libas Ensemble',
-              category: normalizeCategory(d.category),
-              price: Number(d.price) || 0,
-              costPrice: Number(d.costPrice) || 0,
-              regularPrice: Number(d.regularPrice || d.originalPrice) || 0,
-              discount: Number(d.discount) || 0,
-              image: (d.image && d.image.startsWith('data:image') && knownImageMap[d.id]) ? knownImageMap[d.id] : (d.image || ''),
-              imageStyle: d.imageStyle || '',
-              gallery: Array.isArray(d.gallery) ? d.gallery : (Array.isArray(d.galleryImages) ? d.galleryImages : []),
-              stockStatus: d.stockStatus || (d.isSoldOut ? 'sold-out' : (d.isBooked ? 'booked' : 'in-stock')),
-              isNew: Boolean(d.isNew ?? d.isNewArrival),
-              isSale: Boolean(d.isSale ?? d.onSale),
-              bestSeller: Boolean(d.bestSeller ?? d.isFeatured)
-            }));
-            
-            // Full Sync with MongoDB Atlas Authority: Deleted products are removed everywhere
-            products = cleanList;
-            try { localStorage.setItem('aiman_products', JSON.stringify(products)); } catch (e) {}
-            renderProducts();
-            renderAdminProducts();
-            updateSalesDashboard();
-            console.log(`⚡ [MongoDB Atlas Sync] Exact ${products.length} products synced directly from MongoDB Atlas`);
+  async function fetchLocalApiProducts() {
+    if (typeof fetch !== 'function') return [];
+    try {
+      const res = await fetch('/api/products', { cache: 'no-store' });
+      if (!res.ok) return products;
+      const json = await res.json();
+      const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
+      if (Array.isArray(list)) {
+        const cleanList = list.map(d => ({
+          id: d.id,
+          title: d.title || d.name || 'Bohra Libas Ensemble',
+          name: d.title || d.name || 'Bohra Libas Ensemble',
+          category: normalizeCategory(d.category),
+          price: Number(d.price) || 0,
+          costPrice: Number(d.costPrice) || 0,
+          regularPrice: Number(d.regularPrice || d.originalPrice) || 0,
+          discount: Number(d.discount) || 0,
+          fabric: d.fabric || '',
+          description: d.description || '',
+          image: (d.image && d.image.startsWith('data:image') && knownImageMap[d.id]) ? knownImageMap[d.id] : (d.image || ''),
+          imageStyle: d.imageStyle || '',
+          gallery: Array.isArray(d.gallery) ? d.gallery : (Array.isArray(d.galleryImages) ? d.galleryImages : []),
+          stockStatus: d.stockStatus || (d.isSoldOut ? 'sold-out' : (d.isBooked ? 'booked' : 'in-stock')),
+          isNew: Boolean(d.isNew ?? d.isNewArrival),
+          isSale: Boolean(d.isSale ?? d.onSale),
+          bestSeller: Boolean(d.bestSeller ?? d.isFeatured)
+        }));
+
+        products = cleanList;
+        safeSetLocalStorage('aiman_products', products);
+        AimanIDB.set('products', products);
+        renderProducts();
+        if (isAdminPanelVisible()) {
+          renderAdminProducts();
+          updateSalesDashboard();
+          if (window.AimanStore && typeof window.AimanStore.refreshAdminExtraTabs === 'function') {
+            window.AimanStore.refreshAdminExtraTabs();
           }
-        })
-        .catch(err => console.warn('MongoDB sync notice:', err));
+        }
+        return products;
+      }
+    } catch (err) {
+      console.warn('MongoDB products sync notice:', err);
     }
+    return products;
   }
 
   // Dedicated MongoDB Atlas Real-Time Sales Ledger Sync
-  function fetchLocalApiSales() {
-    if (typeof fetch === 'function') {
-      fetch('/api/sales')
-        .then(res => res.ok ? res.json() : null)
-        .then(res => {
-          const list = Array.isArray(res) ? res : (res && Array.isArray(res.data) ? res.data : []);
-          if (Array.isArray(list)) {
-            // Full Sync with MongoDB Atlas Authority
-            salesLedger = list;
-            try { localStorage.setItem('aiman_sales', JSON.stringify(salesLedger)); } catch (e) {}
-            updateSalesDashboard();
-            if (typeof renderAdminSalesLedger === 'function') renderAdminSalesLedger();
-            console.log(`⚡ [MongoDB Atlas Sync] Exact ${salesLedger.length} sales records synced live from MongoDB`);
+  async function fetchLocalApiSales() {
+    if (typeof fetch !== 'function') return salesLedger;
+    try {
+      const res = await fetch('/api/sales', { cache: 'no-store' });
+      if (!res.ok) return salesLedger;
+      const json = await res.json();
+      const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
+      if (Array.isArray(list)) {
+        salesLedger = list;
+        safeSetLocalStorage('aiman_sales', salesLedger);
+        AimanIDB.set('sales', salesLedger);
+        if (isAdminPanelVisible()) {
+          updateSalesDashboard();
+          if (window.AimanStore && typeof window.AimanStore.refreshAdminExtraTabs === 'function') {
+            window.AimanStore.refreshAdminExtraTabs();
           }
-        })
-        .catch(() => {});
-    }
+        }
+        return salesLedger;
+      }
+    } catch (e) {}
+    return salesLedger;
   }
 
   // Dedicated MongoDB Atlas Real-Time Settings (Hero Banners & Category Pictures) Sync
-  function fetchLocalApiSettings() {
-    if (typeof fetch === 'function') {
-      fetch('/api/settings')
-        .then(res => res.ok ? res.json() : null)
-        .then(res => {
-          const data = (res && res.data) ? res.data : res;
-          if (data && typeof data === 'object') {
-            // 1. Hero Settings & Banners
-            if (data.heroSettings && data.heroSettings.bannerSlides && Array.isArray(data.heroSettings.bannerSlides) && data.heroSettings.bannerSlides.length > 0) {
-              heroSettings = data.heroSettings;
-              try { localStorage.setItem('aiman_hero_settings', JSON.stringify(heroSettings)); } catch (e) {}
-              renderHeroSlider();
-              if (typeof renderAdminHeroSlides === 'function') renderAdminHeroSlides();
-            }
-            // 2. Category Cards Pictures
-            if (Array.isArray(data.categoryCards) && data.categoryCards.length > 0) {
-              categoryCards = data.categoryCards;
-              try { localStorage.setItem('aiman_category_cards', JSON.stringify(categoryCards)); } catch (e) {}
-              renderCategoryCards();
-              if (typeof renderAdminCategoryCards === 'function') renderAdminCategoryCards();
-            }
-            console.log(`⚡ [MongoDB Settings Sync] Hero banners & Category pictures synced live from database`);
+  async function fetchLocalApiSettings() {
+    if (typeof fetch !== 'function') return;
+    try {
+      const res = await fetch('/api/settings', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = await res.json();
+      const data = (json && json.data) ? json.data : json;
+      if (data && typeof data === 'object') {
+        if (data.heroSettings && typeof data.heroSettings === 'object') {
+          heroSettings = data.heroSettings;
+          safeSetLocalStorage('aiman_hero_settings', heroSettings);
+          AimanIDB.set('heroSettings', heroSettings);
+          applyHeroSettings();
+          if (isAdminPanelVisible() && !adminDirtyFlags.hero && !isAdminEditingInput()) {
+            renderAdminHeroSlides();
           }
-        })
-        .catch(() => {});
-    }
+        }
+        if (Array.isArray(data.categoryCards) && data.categoryCards.length > 0) {
+          categoryCards = data.categoryCards;
+          safeSetLocalStorage('aiman_category_cards', categoryCards);
+          AimanIDB.set('categoryCards', categoryCards);
+          renderCategoryCards();
+          if (isAdminPanelVisible() && !adminDirtyFlags.categoryCards && !isAdminEditingInput()) {
+            renderAdminCategoryCards();
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  // Fetch Expenses, Orders, Stitching Inquiries & Reviews for Admin Console
+  async function fetchAdminExtras() {
+    if (typeof fetch !== 'function') return;
+    try {
+      const [expRes, ordRes, revRes, stRes] = await Promise.all([
+        fetch('/api/expenses', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch('/api/orders', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch('/api/reviews', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch('/api/custom-stitching', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)
+      ]);
+
+      if (expRes && Array.isArray(expRes.data)) {
+        expensesList = expRes.data;
+        AimanIDB.set('expenses', expensesList);
+      }
+      if (ordRes && Array.isArray(ordRes.data)) {
+        ordersList = ordRes.data;
+      }
+      if (revRes && Array.isArray(revRes.data)) {
+        reviewsList = revRes.data;
+      }
+      if (stRes && Array.isArray(stRes.data)) {
+        stitchingList = stRes.data;
+      }
+
+      if (isAdminPanelVisible() && window.AimanStore && typeof window.AimanStore.refreshAdminExtraTabs === 'function') {
+        window.AimanStore.refreshAdminExtraTabs();
+      }
+    } catch (e) {}
+  }
+
+  // Lightweight Smart Polling (~200 bytes via /api/sync-meta instead of 5 MB full payload)
+  async function checkSyncMetaAndPull() {
+    if (typeof fetch !== 'function') return;
+    if (isAdminEditingInput()) return; // Never interrupt while admin is typing!
+    try {
+      const res = await fetch('/api/sync-meta', { cache: 'no-store' });
+      if (!res.ok) return;
+      const meta = await res.json();
+      if (!meta || !meta.success) return;
+
+      const pKey = `${meta.productsCount}|${meta.productsLatestAt || ''}`;
+      const sKey = `${meta.salesCount}|${meta.salesLatestAt || ''}`;
+      const stKey = `${meta.settingsCount}|${meta.settingsLatestAt || ''}`;
+
+      const jobs = [];
+      if (lastSyncMeta.productsKey !== pKey) {
+        lastSyncMeta.productsKey = pKey;
+        jobs.push(fetchLocalApiProducts());
+      }
+      if (lastSyncMeta.salesKey !== sKey && (isAdminPanelVisible() || lastSyncMeta.salesKey !== null)) {
+        lastSyncMeta.salesKey = sKey;
+        jobs.push(fetchLocalApiSales());
+      }
+      if (lastSyncMeta.settingsKey !== stKey) {
+        lastSyncMeta.settingsKey = stKey;
+        jobs.push(fetchLocalApiSettings());
+      }
+      if (isAdminPanelVisible() && (lastSyncMeta.expensesCount !== meta.expensesCount || lastSyncMeta.ordersCount !== meta.ordersCount)) {
+        lastSyncMeta.expensesCount = meta.expensesCount;
+        lastSyncMeta.ordersCount = meta.ordersCount;
+        jobs.push(fetchAdminExtras());
+      }
+
+      if (jobs.length > 0) {
+        await Promise.all(jobs);
+      }
+    } catch (e) {}
+  }
+
+  // Hydrate large datasets asynchronously from IndexedDB before network responds
+  async function hydrateFromIndexedDB() {
+    try {
+      const [idbProds, idbSales, idbHero, idbCats, idbExp] = await Promise.all([
+        AimanIDB.get('products'),
+        AimanIDB.get('sales'),
+        AimanIDB.get('heroSettings'),
+        AimanIDB.get('categoryCards'),
+        AimanIDB.get('expenses')
+      ]);
+      if (Array.isArray(idbProds) && idbProds.length > 0 && lastSyncMeta.productsKey === null) {
+        products = idbProds;
+        renderProducts();
+      }
+      if (Array.isArray(idbSales) && idbSales.length > 0 && lastSyncMeta.salesKey === null) {
+        salesLedger = idbSales;
+      }
+      if (idbHero && typeof idbHero === 'object' && lastSyncMeta.settingsKey === null) {
+        heroSettings = idbHero;
+        applyHeroSettings();
+      }
+      if (Array.isArray(idbCats) && idbCats.length > 0 && lastSyncMeta.settingsKey === null) {
+        categoryCards = idbCats;
+        renderCategoryCards();
+      }
+      if (Array.isArray(idbExp)) {
+        expensesList = idbExp;
+      }
+    } catch (e) {}
   }
 
   // Initial Boot — guaranteed to run even if DOMContentLoaded already fired
@@ -4190,33 +2564,25 @@
     renderProducts();
     updateHeaderCartBadge();
     startHeroSlider();
-    fetchLocalApiProducts();
-    fetchLocalApiSales();
-    fetchLocalApiSettings();
-    setupFirestoreRealtimeSync();
 
-    // Auto-sync from Database whenever user tabs back or focuses browser
-    window.addEventListener('focus', () => {
-      fetchLocalApiProducts();
-      fetchLocalApiSales();
-      fetchLocalApiSettings();
-    });
+    // Instant IDB hydration + parallel MongoDB Atlas initial pull
+    hydrateFromIndexedDB();
+    fetchLocalApiProducts();
+    fetchLocalApiSettings();
+    fetchLocalApiSales();
+
+    // Smart lightweight check when user returns to browser tab
+    window.addEventListener('focus', checkSyncMetaAndPull);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        fetchLocalApiProducts();
-        fetchLocalApiSales();
-        fetchLocalApiSettings();
+        checkSyncMetaAndPull();
       }
     });
 
-    // Periodic background sync from Database (every 8 seconds)
-    setInterval(() => {
-      fetchLocalApiProducts();
-      fetchLocalApiSales();
-      fetchLocalApiSettings();
-    }, 8000);
+    // Periodic lightweight metadata check every 15 seconds (~200 bytes)
+    setInterval(checkSyncMetaAndPull, 15000);
 
-    // Check URL routing on load
+    // Check URL routing on load (#product-...)
     const initHash = window.location.hash;
     if (initHash && initHash.startsWith('#product-')) {
       const id = initHash.replace('#product-', '');

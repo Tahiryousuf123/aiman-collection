@@ -58,11 +58,78 @@ export function readLocalDb() {
 }
 
 export function writeLocalDb(data) {
+  if (process.env.VERCEL) return;
   try {
     fs.writeFileSync(localDbFile, JSON.stringify(data, null, 2), 'utf8');
   } catch (e) {
     console.warn('⚠️ Error writing local db:', e.message);
   }
+}
+
+function isMongoReady() {
+  return mongoose.connection && mongoose.connection.readyState === 1;
+}
+
+function sanitizePayload(obj) {
+  if (!obj || typeof obj !== 'object') return {};
+  const clean = { ...obj };
+  delete clean._id;
+  delete clean.__v;
+  delete clean.createdAt;
+  delete clean.updatedAt;
+  return clean;
+}
+
+function normalizeSalePayload(raw) {
+  const payload = sanitizePayload(raw);
+  const qty = Math.max(1, Number(payload.quantity) || 1);
+
+  let unitPrice = 0;
+  if (payload.unitPrice !== undefined && payload.unitPrice !== null && payload.unitPrice !== '') {
+    unitPrice = Math.max(0, Number(payload.unitPrice) || 0);
+  } else if (payload.sellingPrice !== undefined && payload.sellingPrice !== null && payload.sellingPrice !== '') {
+    unitPrice = Math.max(0, Number(payload.sellingPrice) || 0);
+  } else {
+    const revFallback = Number(payload.totalRevenue ?? payload.amount ?? payload.price ?? 0) || 0;
+    unitPrice = qty > 0 ? revFallback / qty : revFallback;
+  }
+
+  let totalRevenue = unitPrice * qty;
+  if (payload.totalRevenue !== undefined && payload.totalRevenue !== null && payload.totalRevenue !== '') {
+    totalRevenue = Math.max(0, Number(payload.totalRevenue) || 0);
+  } else if (payload.amount !== undefined && payload.amount !== null && payload.amount !== '' && payload.unitPrice === undefined && payload.sellingPrice === undefined) {
+    totalRevenue = Math.max(0, Number(payload.amount) || 0);
+  }
+
+  let unitCost = 0;
+  let totalCost = 0;
+  if (payload.unitCost !== undefined && payload.unitCost !== null && payload.unitCost !== '') {
+    unitCost = Math.max(0, Number(payload.unitCost) || 0);
+    totalCost = (payload.totalCost !== undefined && payload.totalCost !== null && payload.totalCost !== '')
+      ? Math.max(0, Number(payload.totalCost) || 0)
+      : unitCost * qty;
+  } else {
+    totalCost = Math.max(0, Number(payload.totalCost ?? payload.costPrice ?? 0) || 0);
+    unitCost = qty > 0 ? Math.round(totalCost / qty) : totalCost;
+  }
+
+  const netProfit = totalRevenue - totalCost;
+  const profitMargin = totalRevenue > 0 ? Number(((netProfit / totalRevenue) * 100).toFixed(1)) : 0;
+
+  return {
+    ...payload,
+    quantity: qty,
+    unitPrice,
+    sellingPrice: unitPrice,
+    amount: totalRevenue,
+    totalRevenue,
+    unitCost,
+    costPrice: totalCost,
+    totalCost,
+    netProfit,
+    profit: netProfit,
+    profitMargin
+  };
 }
 
 const app = express();
@@ -72,9 +139,12 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Request logger
+// Request logger & strict no-store cache control on API routes
 app.use((req, res, next) => {
   if (req.path.startsWith('/api')) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     console.log(`[API] ${req.method} ${req.path}`);
   }
   next();
@@ -109,6 +179,62 @@ app.get('/api/health', (req, res) => {
     mongo: status,
     lastError: lastMongoError
   });
+});
+
+// Lightweight metadata endpoint for smart cross-device polling (~200 bytes instead of 5 MB)
+app.get('/api/sync-meta', async (req, res) => {
+  try {
+    if (!isMongoReady()) {
+      const localData = readLocalDb();
+      return res.json({
+        success: true,
+        source: 'local',
+        productsCount: (localData.products || []).length,
+        productsLatestAt: null,
+        salesCount: (localData.sales || []).length,
+        salesLatestAt: null,
+        settingsCount: Object.keys(localData.settings || {}).length,
+        settingsLatestAt: null,
+        ordersCount: 0,
+        expensesCount: 0
+      });
+    }
+
+    const [
+      productsCount,
+      latestProd,
+      salesCount,
+      latestSale,
+      settingsCount,
+      latestSetting,
+      ordersCount,
+      expensesCount
+    ] = await Promise.all([
+      Product.countDocuments(),
+      Product.findOne().sort({ updatedAt: -1 }).select('updatedAt').lean(),
+      Sale.countDocuments(),
+      Sale.findOne().sort({ updatedAt: -1 }).select('updatedAt').lean(),
+      Setting.countDocuments(),
+      Setting.findOne().sort({ updatedAt: -1 }).select('updatedAt').lean(),
+      Order.countDocuments(),
+      Expense.countDocuments()
+    ]);
+
+    res.json({
+      success: true,
+      source: 'atlas',
+      productsCount,
+      productsLatestAt: latestProd && latestProd.updatedAt ? new Date(latestProd.updatedAt).toISOString() : null,
+      salesCount,
+      salesLatestAt: latestSale && latestSale.updatedAt ? new Date(latestSale.updatedAt).toISOString() : null,
+      settingsCount,
+      settingsLatestAt: latestSetting && latestSetting.updatedAt ? new Date(latestSetting.updatedAt).toISOString() : null,
+      ordersCount,
+      expensesCount
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 /* --------------------------------------------------------------------------
@@ -179,29 +305,31 @@ app.get('/api/products', async (req, res) => {
     const { category, search, status } = req.query;
     let query = {};
     if (category && category !== 'all') query.category = category;
-    if (status) query.status = status;
+    if (status) query.stockStatus = status;
     if (search) {
       const regex = new RegExp(search, 'i');
       query.$or = [{ name: regex }, { title: regex }, { description: regex }, { fabric: regex }, { badge: regex }];
     }
 
-    let products = [];
-    try {
-      products = await Product.find(query).sort({ createdAt: -1 });
-    } catch (dbErr) {
-      console.warn('MongoDB query warning, using local disk db:', dbErr.message);
+    if (isMongoReady()) {
+      const products = await Product.find(query).sort({ createdAt: -1 }).lean();
+      return res.json({ success: true, count: products.length, data: products });
     }
 
-    if (!products || products.length === 0) {
-      const localData = readLocalDb();
-      products = localData.products || [];
-      if (category && category !== 'all') {
-        products = products.filter(p => p.category === category);
-      }
+    if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'Database connection unavailable' });
     }
 
+    const localData = readLocalDb();
+    let products = localData.products || [];
+    if (category && category !== 'all') {
+      products = products.filter(p => p.category === category);
+    }
     res.json({ success: true, count: products.length, data: products });
   } catch (err) {
+    if (process.env.VERCEL) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
     const localData = readLocalDb();
     res.json({ success: true, count: (localData.products || []).length, data: localData.products || [] });
   }
@@ -209,38 +337,47 @@ app.get('/api/products', async (req, res) => {
 
 app.post('/api/products', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'prod-' + Date.now();
-    if (!payload.slug && payload.title) {
-      payload.slug = payload.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (!payload.slug && (payload.title || payload.name)) {
+      payload.slug = (payload.title || payload.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
     }
     if (!payload.name && payload.title) payload.name = payload.title;
+    if (!payload.title && payload.name) payload.title = payload.name;
 
-    // Save to MongoDB if available
+    if (payload.stockStatus) {
+      payload.isSoldOut = payload.stockStatus === 'sold-out';
+      payload.isBooked = payload.stockStatus === 'booked';
+      payload.inStock = payload.stockStatus === 'in-stock';
+    }
+
     let productDoc = null;
-    try {
-      productDoc = await Product.findOneAndUpdate({ id: payload.id }, payload, {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true
-      });
-    } catch (e) {
-      console.warn('MongoDB save warning:', e.message);
+    if (isMongoReady()) {
+      productDoc = await Product.findOneAndUpdate(
+        { id: String(payload.id) },
+        { $set: payload },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      ).lean();
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
     }
 
-    // Always save to local disk database (db_store.json)
-    const localData = readLocalDb();
-    localData.products = localData.products || [];
-    const idx = localData.products.findIndex(p => String(p.id) === String(payload.id));
-    if (idx >= 0) {
-      localData.products[idx] = { ...localData.products[idx], ...payload };
-    } else {
-      localData.products.unshift(payload);
+    // Local disk backup in development only
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.products = localData.products || [];
+      const idx = localData.products.findIndex(p => String(p.id) === String(payload.id));
+      if (idx >= 0) {
+        localData.products[idx] = { ...localData.products[idx], ...payload };
+      } else {
+        localData.products.unshift(payload);
+      }
+      writeLocalDb(localData);
     }
-    writeLocalDb(localData);
 
     res.json({ success: true, data: productDoc || payload });
   } catch (err) {
+    console.error('POST /api/products error:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -248,21 +385,45 @@ app.post('/api/products', async (req, res) => {
 app.put('/api/products/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    let updated = null;
-    try {
-      updated = await Product.findOneAndUpdate({ id }, req.body, { new: true });
-    } catch (e) {}
-
-    const localData = readLocalDb();
-    localData.products = localData.products || [];
-    const idx = localData.products.findIndex(p => String(p.id) === String(id));
-    if (idx >= 0) {
-      localData.products[idx] = { ...localData.products[idx], ...req.body };
-      writeLocalDb(localData);
+    const cleanBody = sanitizePayload(req.body);
+    if (cleanBody.title && !cleanBody.name) cleanBody.name = cleanBody.title;
+    if (cleanBody.name && !cleanBody.title) cleanBody.title = cleanBody.name;
+    if (cleanBody.stockStatus) {
+      cleanBody.isSoldOut = cleanBody.stockStatus === 'sold-out';
+      cleanBody.isBooked = cleanBody.stockStatus === 'booked';
+      cleanBody.inStock = cleanBody.stockStatus === 'in-stock';
     }
 
-    res.json({ success: true, data: updated || req.body });
+    let updated = null;
+    if (isMongoReady()) {
+      updated = await Product.findOneAndUpdate(
+        { id: String(id) },
+        { $set: cleanBody },
+        { new: true }
+      ).lean();
+      if (!updated && mongoose.Types.ObjectId.isValid(id)) {
+        updated = await Product.findByIdAndUpdate(id, { $set: cleanBody }, { new: true }).lean();
+      }
+      if (!updated) {
+        return res.status(404).json({ success: false, error: `Product ${id} not found` });
+      }
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
+    }
+
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.products = localData.products || [];
+      const idx = localData.products.findIndex(p => String(p.id) === String(id));
+      if (idx >= 0) {
+        localData.products[idx] = { ...localData.products[idx], ...cleanBody };
+        writeLocalDb(localData);
+      }
+    }
+
+    res.json({ success: true, data: updated || cleanBody });
   } catch (err) {
+    console.error('PUT /api/products/:id error:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -270,16 +431,24 @@ app.put('/api/products/:id', async (req, res) => {
 app.delete('/api/products/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    try {
-      await Product.findOneAndDelete({ id });
-    } catch (e) {}
+    if (isMongoReady()) {
+      const deleted = await Product.findOneAndDelete({ id: String(id) });
+      if (!deleted && mongoose.Types.ObjectId.isValid(id)) {
+        await Product.findByIdAndDelete(id);
+      }
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
+    }
 
-    const localData = readLocalDb();
-    localData.products = (localData.products || []).filter(p => String(p.id) !== String(id));
-    writeLocalDb(localData);
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.products = (localData.products || []).filter(p => String(p.id) !== String(id));
+      writeLocalDb(localData);
+    }
 
     res.json({ success: true, message: `Product ${id} deleted` });
   } catch (err) {
+    console.error('DELETE /api/products/:id error:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -409,7 +578,8 @@ app.post('/api/orders', async (req, res) => {
 app.put('/api/orders/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const updated = await Order.findOneAndUpdate({ id }, req.body, { new: true });
+    const cleanBody = sanitizePayload(req.body);
+    const updated = await Order.findOneAndUpdate({ id }, { $set: cleanBody }, { new: true }).lean();
     if (!updated) return res.status(404).json({ success: false, error: 'Order not found' });
     res.json({ success: true, data: updated });
   } catch (err) {
@@ -438,20 +608,22 @@ app.delete('/api/orders/:id', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/sales', async (req, res) => {
   try {
-    let sales = [];
-    try {
-      sales = await Sale.find().sort({ createdAt: -1 });
-    } catch (e) {
-      console.warn('MongoDB query warning, using local disk db for sales:', e.message);
+    if (isMongoReady()) {
+      const sales = await Sale.find().sort({ date: -1, createdAt: -1 }).lean();
+      return res.json({ success: true, count: sales.length, data: sales });
     }
 
-    if (!sales || sales.length === 0) {
-      const localData = readLocalDb();
-      sales = localData.sales || [];
+    if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'Database connection unavailable' });
     }
 
+    const localData = readLocalDb();
+    const sales = localData.sales || [];
     res.json({ success: true, count: sales.length, data: sales });
   } catch (err) {
+    if (process.env.VERCEL) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
     const localData = readLocalDb();
     res.json({ success: true, count: (localData.sales || []).length, data: localData.sales || [] });
   }
@@ -459,47 +631,97 @@ app.get('/api/sales', async (req, res) => {
 
 app.post('/api/sales', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = normalizeSalePayload(req.body);
     if (!payload.id) payload.id = 'sale-' + Date.now();
-    const qty = Math.max(1, Number(payload.quantity) || 1);
-    const sellPrice = Number(payload.sellingPrice ?? payload.unitPrice ?? payload.amount ?? payload.price) || 0;
-    const costPrice = Number(payload.costPrice ?? payload.unitCost) || 0;
-    payload.sellingPrice = sellPrice;
-    payload.unitPrice = sellPrice;
-    payload.costPrice = costPrice;
-    payload.unitCost = costPrice;
-    payload.quantity = qty;
-    payload.totalRevenue = Number(payload.totalRevenue ?? payload.amount) || (sellPrice * qty);
-    payload.totalCost = Number(payload.totalCost) || (costPrice * qty);
-    payload.netProfit = Number(payload.netProfit ?? payload.profit) || (payload.totalRevenue - payload.totalCost);
-    payload.profit = payload.netProfit;
-    if (payload.totalRevenue > 0) {
-      payload.profitMargin = Number(((payload.netProfit / payload.totalRevenue) * 100).toFixed(1));
-    }
+    if (!payload.date) payload.date = new Date().toISOString().split('T')[0];
 
     let saleDoc = null;
-    try {
-      saleDoc = await Sale.findOneAndUpdate({ id: payload.id }, payload, {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true
-      });
-    } catch (e) {
-      console.warn('MongoDB save warning for sale:', e.message);
+    if (isMongoReady()) {
+      saleDoc = await Sale.findOneAndUpdate(
+        { id: String(payload.id) },
+        { $set: payload },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      ).lean();
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
     }
 
-    // Always persist to local disk db_store.json
-    const localData = readLocalDb();
-    localData.sales = localData.sales || [];
-    const idx = localData.sales.findIndex(s => String(s.id) === String(payload.id));
-    if (idx >= 0) {
-      localData.sales[idx] = { ...localData.sales[idx], ...payload };
-    } else {
-      localData.sales.unshift(payload);
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.sales = localData.sales || [];
+      const idx = localData.sales.findIndex(s => String(s.id) === String(payload.id));
+      if (idx >= 0) {
+        localData.sales[idx] = { ...localData.sales[idx], ...payload };
+      } else {
+        localData.sales.unshift(payload);
+      }
+      writeLocalDb(localData);
     }
-    writeLocalDb(localData);
 
     res.json({ success: true, data: saleDoc || payload });
+  } catch (err) {
+    console.error('POST /api/sales error:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/sales/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const raw = sanitizePayload(req.body);
+    const hasPricingChange = ['quantity', 'unitPrice', 'sellingPrice', 'amount', 'totalRevenue', 'unitCost', 'costPrice', 'totalCost']
+      .some(k => raw[k] !== undefined);
+    const updateData = hasPricingChange ? normalizeSalePayload({ ...raw, id }) : raw;
+
+    let updated = null;
+    if (isMongoReady()) {
+      const filter = {
+        $or: [
+          { id: String(id) },
+          { _id: mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : null }
+        ].filter(f => Object.values(f)[0] !== null)
+      };
+      updated = await Sale.findOneAndUpdate(filter, { $set: updateData }, { new: true }).lean();
+      if (!updated) {
+        return res.status(404).json({ success: false, error: `Sale ${id} not found` });
+      }
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
+    }
+
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.sales = localData.sales || [];
+      const idx = localData.sales.findIndex(s => String(s.id) === String(id));
+      if (idx >= 0) {
+        localData.sales[idx] = { ...localData.sales[idx], ...updateData };
+        writeLocalDb(localData);
+      }
+    }
+
+    res.json({ success: true, data: updated || updateData });
+  } catch (err) {
+    console.error('PUT /api/sales/:id error:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Bulk clear endpoint MUST appear before /api/sales/:id
+app.delete('/api/sales/clear-all', async (req, res) => {
+  try {
+    if (isMongoReady()) {
+      await Sale.deleteMany({});
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
+    }
+
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.sales = [];
+      writeLocalDb(localData);
+    }
+
+    res.json({ success: true, message: 'All sales cleared' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -508,7 +730,7 @@ app.post('/api/sales', async (req, res) => {
 app.delete('/api/sales/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    try {
+    if (isMongoReady()) {
       const filter = {
         $or: [
           { id: String(id) },
@@ -516,14 +738,19 @@ app.delete('/api/sales/:id', async (req, res) => {
         ].filter(f => Object.values(f)[0] !== null)
       };
       await Sale.findOneAndDelete(filter);
-    } catch (e) {}
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
+    }
 
-    const localData = readLocalDb();
-    localData.sales = (localData.sales || []).filter(s => String(s.id) !== String(id));
-    writeLocalDb(localData);
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.sales = (localData.sales || []).filter(s => String(s.id) !== String(id));
+      writeLocalDb(localData);
+    }
 
     res.json({ success: true, message: `Sale ${id} deleted` });
   } catch (err) {
+    console.error('DELETE /api/sales/:id error:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -533,7 +760,7 @@ app.delete('/api/sales/:id', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/expenses', async (req, res) => {
   try {
-    const expenses = await Expense.find().sort({ createdAt: -1 });
+    const expenses = await Expense.find().sort({ date: -1, createdAt: -1 }).lean();
     res.json({ success: true, count: expenses.length, data: expenses });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -542,14 +769,29 @@ app.get('/api/expenses', async (req, res) => {
 
 app.post('/api/expenses', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'exp-' + Date.now();
-    const expense = await Expense.findOneAndUpdate({ id: payload.id }, payload, {
-      upsert: true,
-      new: true,
-      setDefaultsOnInsert: true
-    });
+    if (!payload.date) payload.date = new Date().toISOString().split('T')[0];
+    payload.amount = Math.max(0, Number(payload.amount) || 0);
+    const expense = await Expense.findOneAndUpdate(
+      { id: String(payload.id) },
+      { $set: payload },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
     res.json({ success: true, data: expense });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/expenses/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cleanBody = sanitizePayload(req.body);
+    if (cleanBody.amount !== undefined) cleanBody.amount = Math.max(0, Number(cleanBody.amount) || 0);
+    const updated = await Expense.findOneAndUpdate({ id: String(id) }, { $set: cleanBody }, { new: true }).lean();
+    if (!updated) return res.status(404).json({ success: false, error: 'Expense not found' });
+    res.json({ success: true, data: updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -576,7 +818,7 @@ app.delete('/api/expenses/:id', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/reviews', async (req, res) => {
   try {
-    const reviews = await Review.find().sort({ createdAt: -1 });
+    const reviews = await Review.find().sort({ createdAt: -1 }).lean();
     res.json({ success: true, count: reviews.length, data: reviews });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -585,13 +827,13 @@ app.get('/api/reviews', async (req, res) => {
 
 app.post('/api/reviews', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'rev-' + Date.now();
-    const review = await Review.findOneAndUpdate({ id: payload.id }, payload, {
-      upsert: true,
-      new: true,
-      setDefaultsOnInsert: true
-    });
+    const review = await Review.findOneAndUpdate(
+      { id: String(payload.id) },
+      { $set: payload },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
     res.json({ success: true, data: review });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -602,10 +844,10 @@ app.post('/api/reviews/:id/like', async (req, res) => {
   try {
     const { id } = req.params;
     const updated = await Review.findOneAndUpdate(
-      { id },
+      { id: String(id) },
       { $inc: { likesCount: 1 } },
       { new: true }
-    );
+    ).lean();
     res.json({ success: true, data: updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -615,7 +857,7 @@ app.post('/api/reviews/:id/like', async (req, res) => {
 app.delete('/api/reviews/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    await Review.findOneAndDelete({ id });
+    await Review.findOneAndDelete({ id: String(id) });
     res.json({ success: true, message: `Review ${id} deleted` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -627,7 +869,7 @@ app.delete('/api/reviews/:id', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/leads', async (req, res) => {
   try {
-    const leads = await Lead.find().sort({ createdAt: -1 });
+    const leads = await Lead.find().sort({ createdAt: -1 }).lean();
     res.json({ success: true, count: leads.length, data: leads });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -636,14 +878,24 @@ app.get('/api/leads', async (req, res) => {
 
 app.post('/api/leads', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'lead-' + Date.now();
-    const lead = await Lead.findOneAndUpdate({ id: payload.id }, payload, {
-      upsert: true,
-      new: true,
-      setDefaultsOnInsert: true
-    });
+    const lead = await Lead.findOneAndUpdate(
+      { id: String(payload.id) },
+      { $set: payload },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
     res.json({ success: true, data: lead });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/leads/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await Lead.findOneAndDelete({ id: String(id) });
+    res.json({ success: true, message: `Lead ${id} deleted` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -654,7 +906,7 @@ app.post('/api/leads', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/bot-rules', async (req, res) => {
   try {
-    const rules = await BotRule.find().sort({ priority: -1 });
+    const rules = await BotRule.find().sort({ priority: -1 }).lean();
     res.json({ success: true, count: rules.length, data: rules });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -663,13 +915,13 @@ app.get('/api/bot-rules', async (req, res) => {
 
 app.post('/api/bot-rules', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'rule-' + Date.now();
-    const rule = await BotRule.findOneAndUpdate({ id: payload.id }, payload, {
-      upsert: true,
-      new: true,
-      setDefaultsOnInsert: true
-    });
+    const rule = await BotRule.findOneAndUpdate(
+      { id: String(payload.id) },
+      { $set: payload },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
     res.json({ success: true, data: rule });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -679,7 +931,7 @@ app.post('/api/bot-rules', async (req, res) => {
 app.delete('/api/bot-rules/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    await BotRule.findOneAndDelete({ id });
+    await BotRule.findOneAndDelete({ id: String(id) });
     res.json({ success: true, message: `Rule ${id} deleted` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -691,17 +943,23 @@ app.delete('/api/bot-rules/:id', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/settings', async (req, res) => {
   try {
-    let map = {};
-    try {
-      const settings = await Setting.find();
+    if (isMongoReady()) {
+      const settings = await Setting.find().lean();
+      const map = {};
       settings.forEach(s => { map[s.key] = s.value; });
-    } catch (e) {}
+      return res.json({ success: true, data: map });
+    }
+
+    if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'Database connection unavailable' });
+    }
 
     const localData = readLocalDb();
-    map = { ...(localData.settings || {}), ...map };
-
-    res.json({ success: true, data: map });
+    res.json({ success: true, data: localData.settings || {} });
   } catch (err) {
+    if (process.env.VERCEL) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
     const localData = readLocalDb();
     res.json({ success: true, data: localData.settings || {} });
   }
@@ -713,22 +971,26 @@ app.post('/api/settings', async (req, res) => {
     if (!key) return res.status(400).json({ success: false, error: 'Setting key is required' });
 
     let setting = null;
-    try {
+    if (isMongoReady()) {
       setting = await Setting.findOneAndUpdate(
-        { key },
-        { key, value },
+        { key: String(key) },
+        { $set: { key: String(key), value } },
         { upsert: true, new: true }
-      );
-    } catch (e) {}
+      ).lean();
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'MongoDB Atlas not connected' });
+    }
 
-    // Persist to local disk db_store.json
-    const localData = readLocalDb();
-    localData.settings = localData.settings || {};
-    localData.settings[key] = value;
-    writeLocalDb(localData);
+    if (!process.env.VERCEL) {
+      const localData = readLocalDb();
+      localData.settings = localData.settings || {};
+      localData.settings[key] = value;
+      writeLocalDb(localData);
+    }
 
     res.json({ success: true, data: setting || { key, value } });
   } catch (err) {
+    console.error('POST /api/settings error:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -738,7 +1000,7 @@ app.post('/api/settings', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.post('/api/custom-stitching', async (req, res) => {
   try {
-    const payload = req.body;
+    const payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'stitch-' + Date.now();
     const inquiry = new CustomStitching(payload);
     await inquiry.save();
@@ -750,8 +1012,30 @@ app.post('/api/custom-stitching', async (req, res) => {
 
 app.get('/api/custom-stitching', async (req, res) => {
   try {
-    const items = await CustomStitching.find().sort({ createdAt: -1 });
+    const items = await CustomStitching.find().sort({ createdAt: -1 }).lean();
     res.json({ success: true, count: items.length, data: items });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/custom-stitching/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cleanBody = sanitizePayload(req.body);
+    const updated = await CustomStitching.findOneAndUpdate({ id: String(id) }, { $set: cleanBody }, { new: true }).lean();
+    if (!updated) return res.status(404).json({ success: false, error: 'Inquiry not found' });
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/custom-stitching/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await CustomStitching.findOneAndDelete({ id: String(id) });
+    res.json({ success: true, message: `Inquiry ${id} deleted` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -15,7 +15,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:ital,wght@0,500;0,700;1,400&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-  <link rel="stylesheet" href="styles.css?v=6.0">
+  <link rel="stylesheet" href="styles.css?v=16.0">
+  <link rel="stylesheet" href="admin.css?v=16.0">
 </head>
 <body>
 
@@ -1477,520 +1478,1154 @@
        8. ADMIN AUTHENTICATION MODAL (SECURITY PASSCODE: 40461)
        ========================================================================= -->
   <div class="admin-modal-overlay" id="adminAuthModal" style="display:none; align-items:center; justify-content:center;" onclick="if(event.target===this) window.AimanStore.closeAdminAuthModal();">
-    <div class="admin-auth-card" style="background:#ffffff; width:100%; max-width:400px; border-radius:16px; padding:32px 28px; box-shadow:0 25px 60px rgba(0,0,0,0.35); text-align:center; position:relative; font-family:'Montserrat', sans-serif;">
-      <button type="button" onclick="window.AimanStore.closeAdminAuthModal()" style="position:absolute; top:16px; right:18px; background:none; border:none; font-size:1.5rem; color:#888; cursor:pointer; line-height:1;">&times;</button>
-      
-      <div style="width:62px; height:62px; background:linear-gradient(135deg, #7a0b1a, #a31427); color:#fff; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; font-size:1.6rem; box-shadow:0 8px 20px rgba(122,11,26,0.28);">
-        <i class="fas fa-lock"></i>
+    <div class="admin-auth-card" style="background:#ffffff; width:100%; max-width:410px; border-radius:16px; padding:32px 28px; box-shadow:0 25px 60px rgba(0,0,0,0.42); text-align:center; position:relative; font-family:'Montserrat', sans-serif; border:1px solid rgba(212,175,55,0.28);">
+      <button type="button" onclick="window.AimanStore.closeAdminAuthModal()" style="position:absolute; top:14px; right:16px; background:#f8fafc; border:1px solid #e2e8f0; width:32px; height:32px; border-radius:50%; font-size:1.2rem; color:#64748b; cursor:pointer; line-height:1;">&times;</button>
+
+      <div style="width:64px; height:64px; background:linear-gradient(135deg, #7a0b1a, #a31427); color:#facc15; border-radius:16px; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; font-size:1.55rem; box-shadow:0 8px 22px rgba(122,11,26,0.32); border:1px solid rgba(212,175,55,0.45);">
+        <i class="fas fa-crown"></i>
       </div>
-      <h3 style="font-size:1.3rem; font-weight:700; color:#1a1a1a; margin-bottom:6px;">Admin Authentication</h3>
-      <p style="font-size:0.88rem; color:#666; margin-bottom:20px; line-height:1.5;">Atelier Merchant &amp; Sales Suite open karny k liye security password darj karein:</p>
-      
+      <h3 style="font-size:1.25rem; font-weight:700; color:#0f172a; margin-bottom:4px;">Aiman Atelier Admin</h3>
+      <p style="font-size:0.84rem; color:#64748b; margin-bottom:20px; line-height:1.5;">Executive Merchant &amp; Accounting Suite open karne ke liye passcode darj karein:</p>
+
       <form onsubmit="window.AimanStore.submitAdminPasscode(event)">
-        <div style="margin-bottom:18px;">
-          <input type="password" id="adminPasscodeInput" placeholder="Enter Password" maxlength="15" required style="width:100%; padding:14px 18px; font-size:1.25rem; letter-spacing:0.2em; text-align:center; border:2px solid #cbd5e1; border-radius:10px; outline:none; font-weight:700; transition:border-color 0.2s;" onfocus="this.style.borderColor='#7a0b1a'" onblur="this.style.borderColor='#cbd5e1'">
-          <div id="adminAuthError" style="display:none; color:#dc2626; font-size:0.85rem; font-weight:600; margin-top:8px;">
+        <div style="margin-bottom:14px;">
+          <div class="admin-passcode-wrap">
+            <input type="password" id="adminPasscodeInput" inputmode="numeric" placeholder="Passcode" maxlength="15" required style="width:100%; padding:13px 42px 13px 18px; font-size:1.25rem; letter-spacing:0.22em; text-align:center; border:2px solid #cbd5e1; border-radius:10px; outline:none; font-weight:700; transition:border-color 0.2s;" onfocus="this.style.borderColor='#7a0b1a'" onblur="this.style.borderColor='#cbd5e1'">
+            <button type="button" class="admin-passcode-toggle" onclick="const el=document.getElementById('adminPasscodeInput'); if(el){el.type=el.type==='password'?'text':'password'; this.innerHTML=el.type==='password'?'<i class=\'fas fa-eye\'></i>':'<i class=\'fas fa-eye-slash\'></i>';}" title="Show/Hide Passcode">
+              <i class="fas fa-eye"></i>
+            </button>
+          </div>
+          <label class="admin-remember-row">
+            <input type="checkbox" id="adminRememberDevice" checked style="width:15px; height:15px; accent-color:#7a0b1a;">
+            <span>Keep signed in on this browser</span>
+          </label>
+          <div id="adminAuthError" style="display:none; color:#dc2626; font-size:0.83rem; font-weight:600; margin-top:10px; background:#fef2f2; padding:8px 10px; border-radius:8px; border:1px solid #fecaca;">
             <i class="fas fa-circle-exclamation"></i> Ghalat password! Access denied.
           </div>
         </div>
-        
-        <button type="submit" class="admin-btn admin-btn-primary" style="width:100%; justify-content:center; padding:13px; font-size:0.95rem; font-weight:600; background:#7a0b1a; border-color:#7a0b1a; border-radius:8px;">
-          <i class="fas fa-key"></i> Unlock Admin Console
+
+        <button type="submit" class="admin-btn admin-btn-primary" style="width:100%; justify-content:center; padding:13px; font-size:0.94rem; font-weight:700; background:#7a0b1a; border-color:#7a0b1a; border-radius:10px;">
+          <i class="fas fa-key"></i> Unlock Admin Dashboard
         </button>
       </form>
     </div>
   </div>
 
   <!-- =========================================================================
-       9. FULLSCREEN ADMIN CONSOLE & SALES DASHBOARD MODAL
+       9. FULLSCREEN EXECUTIVE ADMIN DASHBOARD SHELL
        ========================================================================= -->
-  <div class="admin-modal-overlay" id="adminSuiteModal" onclick="if(event.target===this) window.AimanStore.closeAdminSuite();">
-    <div class="admin-modal-card">
-      <!-- Admin Header (Responsive Two-Tier Row on Mobile) -->
-      <div class="admin-modal-header">
-        <div class="admin-modal-header-top">
-          <div class="admin-title-group">
-            <h2>👑 Aiman Atelier Merchant &amp; Sales Console</h2>
-          </div>
-          <button type="button" class="admin-close-btn" onclick="window.AimanStore.closeAdminSuite()">&times;</button>
-        </div>
-        <div class="admin-header-actions-row">
-          <span class="admin-badge" id="adminCloudSyncBadge"><i class="fas fa-circle-check" style="color:#10b981;"></i> Cloud Sync: Live</span>
-          <button type="button" class="admin-btn" onclick="window.AimanStore.syncCloudNow()" style="padding:6px 14px; font-size:0.82rem; background:rgba(212,175,55,0.15); border-color:#d4af37; color:#d4af37;" title="Force fresh synchronization from Firebase cloud database">
-            <i class="fas fa-rotate"></i> Sync Cloud
-          </button>
-          <button type="button" class="admin-btn admin-btn-danger" onclick="window.AimanStore.lockAdminSuite()" style="padding:6px 14px; font-size:0.82rem;">
-            <i class="fas fa-lock"></i> Lock Console
-          </button>
-        </div>
-      </div>
+  <div class="admin-modal-overlay" id="adminSuiteModal">
+    <div class="admin-shell">
+      <div class="admin-sidebar-backdrop" id="adminSidebarBackdrop" onclick="window.AimanStore.toggleAdminSidebar(false)"></div>
 
-      <!-- Navigation Tabs -->
-      <div class="admin-tabs-bar">
-        <button type="button" class="admin-tab-btn active" id="tabBtnSales" onclick="window.AimanStore.switchAdminTab('sales')">
-          <i class="fas fa-chart-line"></i> <span>Sales Dashboard &amp; Ledger</span>
-        </button>
-        <button type="button" class="admin-tab-btn" id="tabBtnProducts" onclick="window.AimanStore.switchAdminTab('products')">
-          <i class="fas fa-shirt"></i> <span>Product &amp; Inventory Manager</span>
-        </button>
-        <button type="button" class="admin-tab-btn" id="tabBtnHero" onclick="window.AimanStore.switchAdminTab('hero')">
-          <i class="fas fa-images"></i> <span>Hero Slider &amp; Announcements</span>
-        </button>
-      </div>
-
-      <!-- Tab Content Area -->
-      <div class="admin-tab-content">
-        
-        <!-- TAB 1: SALES DASHBOARD & RECORD SOLD RIDAS -->
-        <div id="adminTabSales" class="admin-tab-pane">
-          <!-- Stat Cards -->
-          <div class="admin-stats-grid">
-            <div class="stat-metric-card">
-              <div>
-                <p>Products Added &amp; Investment</p>
-                <h3 id="statTotalCatalogProducts" style="color:#4f46e5; margin-bottom:2px;">0 Items</h3>
-                <div style="font-size:0.75rem; color:#475569; margin-top:2px; display:flex; flex-direction:column; gap:1px;">
-                  <span>Lagaye: <strong id="statTotalCatalogCost" style="color:#b45309;">Rs. 0</strong></span>
-                  <span style="color:#64748b;">Worth: <strong id="statTotalCatalogRetail" style="color:#16a34a;">Rs. 0</strong></span>
-                </div>
-              </div>
-              <div class="stat-icon" style="background:#eef2ff; color:#4f46e5;">
-                <i class="fas fa-boxes-stacked"></i>
-              </div>
-            </div>
-            <div class="stat-metric-card">
-              <div>
-                <p>Total Sales Revenue</p>
-                <h3 id="statTotalRevenue" style="color:#16a34a;">Rs. 0</h3>
-              </div>
-              <div class="stat-icon" style="background:#f0fdf4; color:#16a34a;">
-                <i class="fas fa-wallet"></i>
-              </div>
-            </div>
-            <div class="stat-metric-card">
-              <div>
-                <p>Total Making Cost</p>
-                <h3 id="statTotalCost" style="color:#64748b;">Rs. 0</h3>
-              </div>
-              <div class="stat-icon" style="background:#f8fafc; color:#64748b;">
-                <i class="fas fa-receipt"></i>
-              </div>
-            </div>
-            <div class="stat-metric-card">
-              <div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <p style="margin-bottom:0;">Total Net Profit</p>
-                  <span id="statProfitMarginBadge" style="font-size:0.7rem; font-weight:700; background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:10px;">0%</span>
-                </div>
-                <h3 id="statTotalProfit" style="color:#059669; margin-top:4px;">Rs. 0</h3>
-              </div>
-              <div class="stat-icon" style="background:#ecfdf5; color:#059669;">
-                <i class="fas fa-chart-line"></i>
-              </div>
-            </div>
-            <div class="stat-metric-card">
-              <div>
-                <p>Avg Profit / Unit</p>
-                <h3 id="statAvgProfitPerRida" style="color:#b45309;">Rs. 0</h3>
-              </div>
-              <div class="stat-icon" style="background:#fffbeb; color:#b45309;">
-                <i class="fas fa-coins"></i>
-              </div>
-            </div>
-            <div class="stat-metric-card">
-              <div>
-                <p>Items Sold &amp; Orders</p>
-                <h3 id="statTotalSold" style="color:#2563eb; margin-bottom:2px;">0</h3>
-                <div style="font-size:0.75rem; color:#64748b;" id="statTotalOrdersSubtitle">0 Orders recorded</div>
-              </div>
-              <div class="stat-icon" style="background:#eff6ff; color:#2563eb;">
-                <i class="fas fa-crown"></i>
-              </div>
-            </div>
-            <div class="stat-metric-card">
-              <div>
-                <p>Orders Status</p>
-                <h3 style="font-size:1.15rem; margin-top:4px;">
-                  <span id="statCompletedOrders" style="color:#0f766e;">0</span> <span style="font-size:0.78rem; font-weight:normal; color:#64748b;">Delivered</span> / 
-                  <span id="statPendingOrders" style="color:#f59e0b;">0</span> <span style="font-size:0.78rem; font-weight:normal; color:#64748b;">Pending</span>
-                </h3>
-              </div>
-              <div class="stat-icon" style="background:#f0fdfa; color:#0f766e;">
-                <i class="fas fa-truck"></i>
-              </div>
+      <!-- Left Navigation Sidebar -->
+      <aside class="admin-sidebar" id="adminSidebar" aria-label="Admin Navigation">
+        <div class="admin-sidebar-brand">
+          <div class="admin-brand-logo-wrap">
+            <div class="admin-brand-crown"><i class="fas fa-crown"></i></div>
+            <div class="admin-brand-text">
+              <h2>AIMAN ATELIER</h2>
+              <span>Executive Admin</span>
             </div>
           </div>
-
-          <!-- Section: Record New Sale Form -->
-          <div class="admin-section-box">
-            <div class="admin-section-header">
-              <h3><i class="fas fa-plus-circle" style="color:#16a34a;"></i> Record New Sale (Product Sold)</h3>
-              <span style="font-size:0.8rem; color:#777;">Record single or bulk product sales with automatic profit calculation</span>
-            </div>
-            <form onsubmit="window.AimanStore.recordSale(event)">
-              <div class="admin-form-grid">
-                <div class="form-group" style="grid-column: span 2;">
-                  <label>Rida / Product Sold *</label>
-                  <select id="saleProductSelect" required onchange="window.AimanStore.onSaleProductChange(this.value)">
-                    <!-- Populated dynamically -->
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>Quantity / Qty (تعداد) *</label>
-                  <input type="number" id="saleQuantityInput" required min="1" value="1" placeholder="e.g. 1 or 30" oninput="window.AimanStore.calcSaleProfitPreview()">
-                </div>
-                <div class="form-group">
-                  <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <label style="margin-bottom:0;">Sale Price / Unit (PKR) *</label>
-                    <span id="saleTotalAmountHint" style="font-size:0.75rem; color:#16a34a; font-weight:700;">Total: Rs. 0</span>
-                  </div>
-                  <input type="number" id="saleAmountInput" required min="0" placeholder="e.g. 1500" oninput="window.AimanStore.calcSaleProfitPreview()" style="margin-top:4px;">
-                </div>
-                <div class="form-group">
-                  <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <label style="margin-bottom:0;">Cost Price / Unit (PKR) <span style="font-size:0.72rem; color:#64748b; font-weight:normal;">(Kapra + Karigari)</span></label>
-                    <span id="saleTotalCostHint" style="font-size:0.75rem; color:#b45309; font-weight:700;">Total Cost: Rs. 0</span>
-                  </div>
-                  <input type="number" id="saleCostInput" min="0" placeholder="e.g. 800" oninput="window.AimanStore.calcSaleProfitPreview()" style="margin-top:4px;">
-                </div>
-                <div class="form-group">
-                  <label>Customer Name *</label>
-                  <input type="text" id="saleCustomerInput" required placeholder="e.g. Fatema Bhen Shabbir">
-                </div>
-                <div class="form-group">
-                  <label>Customer Phone / WhatsApp</label>
-                  <input type="text" id="salePhoneInput" placeholder="e.g. 03001234567">
-                </div>
-                <div class="form-group">
-                  <label>Payment Method</label>
-                  <select id="salePaymentSelect">
-                    <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
-                    <option value="Meezan Raast">Meezan Bank Raast</option>
-                    <option value="EasyPaisa">EasyPaisa</option>
-                    <option value="JazzCash">JazzCash</option>
-                    <option value="Direct Bank Transfer">Direct Bank Transfer</option>
-                  </select>
-                </div>
-                <div class="form-group" style="grid-column: span 2;">
-                  <label>City &amp; Dispatch Status</label>
-                  <select id="saleStatusSelect">
-                    <option value="Sold - In Stitching">Sold - In Stitching</option>
-                    <option value="Dispatched TCS">Dispatched via TCS</option>
-                    <option value="Delivered & Paid">Delivered &amp; Paid</option>
-                  </select>
-                </div>
-              </div>
-
-              <!-- Real-time Profit Preview for Current Sale -->
-              <div id="saleProfitPreviewWrap" style="display:flex; align-items:center; justify-content:space-between; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px 16px; margin-top:12px; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <i class="fas fa-calculator" style="color:#16a34a;"></i>
-                  <span style="font-size:0.85rem; font-weight:600; color:#166534;">Profit Calculation:</span>
-                  <span id="saleProfitPreviewText" style="font-size:0.95rem; font-weight:700; color:#15803d;">1 pc: Rs. 0 (0% margin)</span>
-                </div>
-                <span id="saleProfitPill" style="font-size:0.75rem; color:#15803d; background:#dcfce7; padding:3px 10px; border-radius:12px; font-weight:700;">
-                  Live Net Profit
-                </span>
-              </div>
-
-              <div style="display:flex; justify-content:flex-end;">
-                <button type="submit" class="admin-btn admin-btn-success">
-                  <i class="fas fa-check"></i> Add Sold Record to Ledger
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <!-- Section: Sales Ledger Table -->
-          <div class="admin-section-box">
-            <div class="admin-section-header">
-              <h3><i class="fas fa-table-list"></i> Atelier Sales Ledger</h3>
-              <div style="display:flex; gap:8px;">
-                <button type="button" class="admin-btn admin-btn-primary" onclick="window.AimanStore.exportSalesCSV()">
-                  <i class="fas fa-file-excel"></i> Export CSV
-                </button>
-                <button type="button" class="admin-btn admin-btn-danger" onclick="window.AimanStore.clearSalesHistory()">
-                  <i class="fas fa-trash-can"></i> Clear Ledger
-                </button>
-              </div>
-            </div>
-            <div class="admin-table-wrap">
-              <table class="admin-table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Product / Item</th>
-                    <th>Qty</th>
-                    <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Total Sale</th>
-                    <th>Total Cost</th>
-                    <th>Net Profit</th>
-                    <th>Payment</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody id="salesTableBody">
-                  <!-- Injected dynamically -->
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <button type="button" class="admin-sidebar-close-mobile" onclick="window.AimanStore.toggleAdminSidebar(false)" aria-label="Close Sidebar">&times;</button>
         </div>
 
-        <!-- TAB 2: PRODUCT & INVENTORY MANAGER -->
-        <div id="adminTabProducts" class="admin-tab-pane" style="display:none;">
-          <!-- Section: Add / Edit Product Form -->
-          <div class="admin-section-box">
-            <div class="admin-section-header">
-              <h3 id="productFormTitle"><i class="fas fa-plus"></i> Add New Product to Website</h3>
-              <button type="button" class="admin-btn admin-btn-primary" id="btnResetProductForm" onclick="window.AimanStore.resetProductForm()" style="display:none;">
-                Cancel Edit
+        <div class="admin-nav-groups">
+          <div>
+            <div class="admin-nav-group-label">Analytics &amp; Ledger</div>
+            <div class="admin-nav-list">
+              <button type="button" class="admin-tab-btn active" id="tabBtnOverview" onclick="window.AimanStore.switchAdminTab('overview')">
+                <span class="admin-tab-btn-inner"><i class="fas fa-gauge-high"></i> <span>Overview &amp; P&amp;L</span></span>
+              </button>
+              <button type="button" class="admin-tab-btn" id="tabBtnSales" onclick="window.AimanStore.switchAdminTab('sales')">
+                <span class="admin-tab-btn-inner"><i class="fas fa-chart-line"></i> <span>Sales &amp; Ledger</span></span>
+                <span class="admin-nav-pill" id="navSalesCountBadge">0</span>
+              </button>
+              <button type="button" class="admin-tab-btn" id="tabBtnExpenses" onclick="window.AimanStore.switchAdminTab('expenses')">
+                <span class="admin-tab-btn-inner"><i class="fas fa-file-invoice-dollar"></i> <span>Expenses</span></span>
+                <span class="admin-nav-pill" id="navExpensesCountBadge">0</span>
               </button>
             </div>
-            <form onsubmit="window.AimanStore.saveProduct(event)">
-              <input type="hidden" id="editProductId" value="">
-              <div class="admin-form-grid">
-                <div class="form-group" style="grid-column: span 2;">
-                  <label>Product Title *</label>
-                  <input type="text" id="prodTitleInput" required placeholder="e.g. Royal Crimson Heavy Zardozi Bridal Silk Rida">
+          </div>
+
+          <div>
+            <div class="admin-nav-group-label">Catalog &amp; Operations</div>
+            <div class="admin-nav-list">
+              <button type="button" class="admin-tab-btn" id="tabBtnProducts" onclick="window.AimanStore.switchAdminTab('products')">
+                <span class="admin-tab-btn-inner"><i class="fas fa-shirt"></i> <span>Products &amp; Stock</span></span>
+                <span class="admin-nav-pill" id="navProductsCountBadge">0</span>
+              </button>
+              <button type="button" class="admin-tab-btn" id="tabBtnOrders" onclick="window.AimanStore.switchAdminTab('orders')">
+                <span class="admin-tab-btn-inner"><i class="fas fa-bag-shopping"></i> <span>Orders &amp; Reviews</span></span>
+                <span class="admin-nav-pill" id="navOrdersCountBadge">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="admin-nav-group-label">Storefront Design</div>
+            <div class="admin-nav-list">
+              <button type="button" class="admin-tab-btn" id="tabBtnHero" onclick="window.AimanStore.switchAdminTab('hero')">
+                <span class="admin-tab-btn-inner"><i class="fas fa-images"></i> <span>Banners &amp; Categories</span></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-sidebar-footer">
+          <div class="admin-atlas-pill" id="adminSidebarAtlasPill">
+            <span class="admin-atlas-dot"></span>
+            <span>MongoDB Atlas Live Sync</span>
+          </div>
+          <div class="admin-sidebar-footer-btns">
+            <button type="button" class="admin-side-btn" onclick="window.AimanStore.closeAdminSuite()">
+              <i class="fas fa-store"></i> View Store
+            </button>
+            <button type="button" class="admin-side-btn admin-side-btn-danger" onclick="window.AimanStore.lockAdminSuite()">
+              <i class="fas fa-lock"></i> Lock
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Right Workspace -->
+      <div class="admin-workspace">
+        <!-- Sticky Topbar -->
+        <header class="admin-topbar">
+          <div class="admin-topbar-left">
+            <button type="button" class="admin-mobile-menu-trigger" onclick="window.AimanStore.toggleAdminSidebar(true)" aria-label="Open Navigation">
+              <i class="fas fa-bars"></i>
+            </button>
+            <div class="admin-topbar-titles">
+              <h1 id="adminActiveViewTitle">Overview &amp; Business Health</h1>
+              <p id="adminActiveViewSubtitle">Real-time MongoDB Atlas revenue, profit margins, and inventory analytics</p>
+            </div>
+          </div>
+
+          <div class="admin-topbar-right">
+            <span class="admin-sync-badge" id="adminCloudSyncBadge">
+              <i class="fas fa-circle-check"></i> Atlas Synced
+            </span>
+            <button type="button" class="admin-topbar-btn" id="btnManualCloudSync" onclick="window.AimanStore.syncCloudNow()" title="Refresh latest data from MongoDB Atlas">
+              <i class="fas fa-rotate"></i> <span class="hide-xs">Sync</span>
+            </button>
+            <button type="button" class="admin-topbar-btn admin-topbar-btn-accent" onclick="window.AimanStore.switchAdminTab('products'); setTimeout(()=>{ const t=document.getElementById('prodTitleInput'); if(t) t.focus(); }, 80);">
+              <i class="fas fa-plus"></i> <span class="hide-xs">Add Product</span>
+            </button>
+            <button type="button" class="admin-topbar-btn" onclick="window.AimanStore.closeAdminSuite()" title="Return to Website">
+              <i class="fas fa-arrow-up-right-from-square"></i> <span class="hide-xs">Storefront</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Scrollable Tab Content Area -->
+        <div class="admin-tab-content">
+
+          <!-- ===============================================================
+               TAB 0: OVERVIEW & ANALYTICS DASHBOARD
+               =============================================================== -->
+          <div id="adminTabOverview" class="admin-tab-pane">
+            <div class="admin-quick-banner">
+              <div>
+                <h3>👑 Aiman Collection Command Center</h3>
+                <p id="overviewHeroStatusText">Live synchronized with MongoDB Atlas across mobile &amp; desktop devices.</p>
+              </div>
+              <div class="admin-quick-banner-actions">
+                <button type="button" class="admin-topbar-btn" style="background:#d4af37; border-color:#d4af37; color:#111827;" onclick="window.AimanStore.switchAdminTab('sales')">
+                  <i class="fas fa-plus-circle"></i> Record Sale
+                </button>
+                <button type="button" class="admin-topbar-btn" style="background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.28); color:#ffffff;" onclick="window.AimanStore.switchAdminTab('products')">
+                  <i class="fas fa-boxes-stacked"></i> Manage Inventory
+                </button>
+              </div>
+            </div>
+
+            <!-- Executive KPI Strip -->
+            <div class="admin-kpi-grid" id="overviewKpiGrid">
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Gross Revenue</div>
+                  <div class="admin-kpi-value" id="ovTotalRevenue" style="color:#059669;">Rs. 0</div>
+                  <div class="admin-kpi-sub" id="ovTotalOrdersSub">0 Orders &bull; 0 Pcs Sold</div>
                 </div>
-                <div class="form-group">
-                  <label>Category *</label>
-                  <select id="prodCategorySelect" required>
+                <div class="admin-kpi-icon" style="background:#ecfdf5; color:#059669;"><i class="fas fa-wallet"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Gross Sales Profit</div>
+                  <div class="admin-kpi-value" id="ovGrossProfit" style="color:#047857;">Rs. 0</div>
+                  <div class="admin-kpi-sub"><span class="ad-pill ad-pill-green" id="ovMarginBadge">0% margin</span> <span id="ovAvgUnitSub">Rs. 0/pc</span></div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#dcfce7; color:#15803d;"><i class="fas fa-chart-line"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">True Net Profit (P&amp;L)</div>
+                  <div class="admin-kpi-value" id="ovTrueNetProfit" style="color:#7a0b1a;">Rs. 0</div>
+                  <div class="admin-kpi-sub" id="ovExpensesSub">After Rs. 0 Expenses</div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#fdf2f4; color:#7a0b1a;"><i class="fas fa-gem"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Inventory Capital</div>
+                  <div class="admin-kpi-value" id="ovCatalogItems" style="color:#4f46e5;">0 Items</div>
+                  <div class="admin-kpi-sub" id="ovCatalogCapSub">Lagaye: Rs. 0 &bull; Worth: Rs. 0</div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#eef2ff; color:#4f46e5;"><i class="fas fa-boxes-stacked"></i></div>
+              </div>
+            </div>
+
+            <!-- Charts & Category Breakdown -->
+            <div class="admin-overview-grid">
+              <div class="admin-card-panel">
+                <div class="admin-card-head">
+                  <div>
+                    <h3><i class="fas fa-chart-column" style="color:#7a0b1a;"></i> Revenue vs Net Profit Trend</h3>
+                    <span class="sub">Recent sales performance across recorded dates</span>
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" class="ad-icon-btn active" id="btnChartModeDaily" onclick="window.AimanStore.setOverviewChartMode('daily')">By Date</button>
+                    <button type="button" class="ad-icon-btn" id="btnChartModeMonthly" onclick="window.AimanStore.setOverviewChartMode('monthly')">Monthly</button>
+                  </div>
+                </div>
+                <div id="overviewRevenueChart" class="admin-chart-wrap">
+                  <!-- Rendered dynamically -->
+                </div>
+                <div class="admin-chart-legend">
+                  <span><span class="admin-legend-dot" style="background:#7a0b1a;"></span>Revenue</span>
+                  <span><span class="admin-legend-dot" style="background:#059669;"></span>Net Profit</span>
+                </div>
+              </div>
+
+              <div class="admin-card-panel">
+                <div class="admin-card-head">
+                  <div>
+                    <h3><i class="fas fa-layer-group" style="color:#4f46e5;"></i> Stock &amp; Category Mix</h3>
+                    <span class="sub">Live inventory distribution across catalog</span>
+                  </div>
+                </div>
+                <div id="overviewStockMix">
+                  <!-- Rendered dynamically -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Recent Sales & Action Alerts -->
+            <div class="admin-overview-grid">
+              <div class="admin-card-panel">
+                <div class="admin-card-head">
+                  <div>
+                    <h3><i class="fas fa-clock-rotate-left" style="color:#059669;"></i> Recent Sales</h3>
+                    <span class="sub">Latest ledger entries</span>
+                  </div>
+                  <button type="button" class="ad-icon-btn" onclick="window.AimanStore.switchAdminTab('sales')">View All &rarr;</button>
+                </div>
+                <div class="admin-table-wrap">
+                  <table class="admin-table">
+                    <thead>
+                      <tr><th>Date</th><th>Item</th><th>Customer</th><th>Sale</th><th>Profit</th><th>Status</th></tr>
+                    </thead>
+                    <tbody id="overviewRecentSalesBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="admin-card-panel">
+                <div class="admin-card-head">
+                  <div>
+                    <h3><i class="fas fa-bell" style="color:#d97706;"></i> Atelier Attention Alerts</h3>
+                    <span class="sub">Pending dispatches &amp; missing cost prices</span>
+                  </div>
+                  <button type="button" class="ad-icon-btn" onclick="window.AimanStore.switchAdminTab('products')">Catalog &rarr;</button>
+                </div>
+                <div id="overviewAlertsList" class="admin-breakdown-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               TAB 1: SALES DASHBOARD & RECORD SOLD RIDAS
+               =============================================================== -->
+          <div id="adminTabSales" class="admin-tab-pane" style="display:none;">
+            <!-- Stat Cards -->
+            <div class="admin-kpi-grid">
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Products Added &amp; Investment</div>
+                  <div class="admin-kpi-value" id="statTotalCatalogProducts" style="color:#4f46e5;">0 Items</div>
+                  <div class="admin-kpi-sub">
+                    <span>Lagaye: <strong id="statTotalCatalogCost" style="color:#b45309;">Rs. 0</strong></span> &bull;
+                    <span>Worth: <strong id="statTotalCatalogRetail" style="color:#16a34a;">Rs. 0</strong></span>
+                  </div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#eef2ff; color:#4f46e5;"><i class="fas fa-boxes-stacked"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Total Sales Revenue</div>
+                  <div class="admin-kpi-value" id="statTotalRevenue" style="color:#16a34a;">Rs. 0</div>
+                  <div class="admin-kpi-sub">Total Making Cost: <strong id="statTotalCost" style="color:#475569;">Rs. 0</strong></div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#f0fdf4; color:#16a34a;"><i class="fas fa-wallet"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Total Net Profit</div>
+                  <div class="admin-kpi-value" id="statTotalProfit" style="color:#059669;">Rs. 0</div>
+                  <div class="admin-kpi-sub">
+                    <span id="statProfitMarginBadge" class="ad-pill ad-pill-green">0%</span>
+                    <span>Avg/Unit: <strong id="statAvgProfitPerRida" style="color:#b45309;">Rs. 0</strong></span>
+                  </div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#ecfdf5; color:#059669;"><i class="fas fa-chart-line"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Items Sold &amp; Dispatch</div>
+                  <div class="admin-kpi-value" id="statTotalSold" style="color:#2563eb;">0</div>
+                  <div class="admin-kpi-sub">
+                    <span id="statTotalOrdersSubtitle">0 Orders</span> &bull;
+                    <span id="statCompletedOrders" style="color:#0f766e; font-weight:700;">0</span> Delivered /
+                    <span id="statPendingOrders" style="color:#d97706; font-weight:700;">0</span> Active
+                  </div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#eff6ff; color:#2563eb;"><i class="fas fa-truck"></i></div>
+              </div>
+            </div>
+
+            <!-- Section: Record New Sale Form -->
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-plus-circle" style="color:#16a34a;"></i> Record New Sale (Product Sold)</h3>
+                  <span style="font-size:0.78rem; color:#64748b;">Record single or bulk product sales with automatic profit calculation &amp; MongoDB Atlas sync</span>
+                </div>
+              </div>
+              <form id="recordSaleForm" onsubmit="window.AimanStore.recordSale(event)">
+                <div class="admin-form-grid">
+                  <div class="form-group" style="grid-column: span 2;">
+                    <label>Rida / Product Sold *</label>
+                    <select id="saleProductSelect" required onchange="window.AimanStore.onSaleProductChange(this.value)">
+                      <!-- Populated dynamically without resetting mid-edit -->
+                    </select>
+                  </div>
+                  <div class="form-group" id="saleCustomProductWrap" style="display:none; grid-column: span 2;">
+                    <label>Custom Item / Bespoke Order Title *</label>
+                    <input type="text" id="saleCustomProductInput" placeholder="e.g. Custom Bridal Pink Zardozi Rida">
+                  </div>
+                  <div class="form-group">
+                    <label>Sale Date *</label>
+                    <input type="date" id="saleDateInput" required>
+                  </div>
+                  <div class="form-group">
+                    <label>Quantity / Qty *</label>
+                    <input type="number" id="saleQuantityInput" required min="1" value="1" placeholder="e.g. 1" oninput="window.AimanStore.calcSaleProfitPreview()">
+                  </div>
+                  <div class="form-group">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <label style="margin-bottom:0;">Sale Price / Unit (PKR) *</label>
+                      <span id="saleTotalAmountHint" style="font-size:0.72rem; color:#16a34a; font-weight:700;">Total: Rs. 0</span>
+                    </div>
+                    <input type="number" id="saleAmountInput" required min="0" placeholder="e.g. 3800" oninput="window.AimanStore.calcSaleProfitPreview()" style="margin-top:4px;">
+                  </div>
+                  <div class="form-group">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <label style="margin-bottom:0;">Cost / Unit (PKR)</label>
+                      <span id="saleTotalCostHint" style="font-size:0.72rem; color:#b45309; font-weight:700;">Total: Rs. 0</span>
+                    </div>
+                    <input type="number" id="saleCostInput" min="0" placeholder="Kapra + Karigari e.g. 2500" oninput="window.AimanStore.calcSaleProfitPreview()" style="margin-top:4px;">
+                  </div>
+                  <div class="form-group">
+                    <label>Customer Name *</label>
+                    <input type="text" id="saleCustomerInput" required placeholder="e.g. Fatema Bhen Shabbir">
+                  </div>
+                  <div class="form-group">
+                    <label>Customer Phone / WhatsApp</label>
+                    <input type="text" id="salePhoneInput" placeholder="e.g. 03001234567">
+                  </div>
+                  <div class="form-group">
+                    <label>City</label>
+                    <input type="text" id="saleCityInput" value="Karachi" placeholder="e.g. Karachi, Lahore">
+                  </div>
+                  <div class="form-group">
+                    <label>Payment Method</label>
+                    <select id="salePaymentSelect">
+                      <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
+                      <option value="Meezan Raast">Meezan Bank Raast</option>
+                      <option value="EasyPaisa">EasyPaisa</option>
+                      <option value="JazzCash">JazzCash</option>
+                      <option value="Direct Bank Transfer">Direct Bank Transfer</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Dispatch Status</label>
+                    <select id="saleStatusSelect">
+                      <option value="Sold - In Stitching">Sold - In Stitching</option>
+                      <option value="Dispatched TCS">Dispatched via TCS</option>
+                      <option value="Delivered & Paid">Delivered &amp; Paid</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Real-time Profit Preview for Current Sale -->
+                <div id="saleProfitPreviewWrap" style="display:flex; align-items:center; justify-content:space-between; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px 14px; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <i class="fas fa-calculator" style="color:#16a34a;"></i>
+                    <span style="font-size:0.82rem; font-weight:600; color:#166534;">Profit Preview:</span>
+                    <span id="saleProfitPreviewText" style="font-size:0.9rem; font-weight:700; color:#15803d;">1 pc: Rs. 0 (0% margin)</span>
+                  </div>
+                  <span id="saleProfitPill" style="font-size:0.74rem; color:#15803d; background:#dcfce7; padding:3px 10px; border-radius:12px; font-weight:700;">Live Net Profit</span>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end;">
+                  <button type="submit" id="btnSubmitSale" class="admin-btn admin-btn-success" style="padding:10px 22px;">
+                    <i class="fas fa-check"></i> Add Sold Record to Ledger
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Section: Sales Ledger Table with Filters -->
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-table-list" style="color:#7a0b1a;"></i> Atelier Sales Ledger (<span id="salesFilteredCount">0</span>)</h3>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="admin-btn admin-btn-primary" onclick="window.AimanStore.exportSalesCSV()">
+                    <i class="fas fa-file-excel"></i> Export CSV
+                  </button>
+                  <button type="button" class="admin-btn admin-btn-danger" onclick="window.AimanStore.clearSalesHistory()">
+                    <i class="fas fa-trash-can"></i> Clear Ledger
+                  </button>
+                </div>
+              </div>
+
+              <div class="admin-toolbar-row">
+                <div class="admin-filter-group">
+                  <div class="admin-search-wrap">
+                    <i class="fas fa-magnifying-glass"></i>
+                    <input type="text" id="saleSearchInput" placeholder="Search customer, product, phone, order ID..." oninput="window.AimanStore.renderSalesLedgerTable()">
+                  </div>
+                  <select id="saleStatusFilter" class="admin-filter-select" onchange="window.AimanStore.renderSalesLedgerTable()">
+                    <option value="all">All Statuses</option>
+                    <option value="stitching">Sold - In Stitching</option>
+                    <option value="dispatched">Dispatched TCS</option>
+                    <option value="delivered">Delivered &amp; Paid</option>
+                  </select>
+                  <select id="saleTimeFilter" class="admin-filter-select" onchange="window.AimanStore.renderSalesLedgerTable()">
+                    <option value="all">All Time</option>
+                    <option value="today">Today</option>
+                    <option value="month">This Month</option>
+                    <option value="30d">Last 30 Days</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Product / Item</th>
+                      <th>Qty</th>
+                      <th>Customer</th>
+                      <th>Phone</th>
+                      <th>Total Sale</th>
+                      <th>Total Cost</th>
+                      <th>Net Profit</th>
+                      <th>Payment</th>
+                      <th>Status (Editable)</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="salesTableBody">
+                    <!-- Injected dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               TAB 2: PRODUCT & INVENTORY MANAGER
+               =============================================================== -->
+          <div id="adminTabProducts" class="admin-tab-pane" style="display:none;">
+            <!-- Section: Add / Edit Product Form -->
+            <div class="admin-section-box" id="adminProductFormBox">
+              <div class="admin-section-header">
+                <div>
+                  <h3 id="productFormTitle"><i class="fas fa-plus" style="color:#7a0b1a;"></i> Add New Product to Website</h3>
+                  <span style="font-size:0.78rem; color:#64748b;">Auto-compresses images &amp; saves directly to MongoDB Atlas</span>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="ad-icon-btn" onclick="const t=document.getElementById('adminInventorySection'); if(t) t.scrollIntoView({behavior:'smooth'});">
+                    <i class="fas fa-arrow-down"></i> Inventory List
+                  </button>
+                  <button type="button" class="admin-btn admin-btn-primary" id="btnResetProductForm" onclick="window.AimanStore.resetProductForm()" style="display:none;">
+                    Cancel Edit
+                  </button>
+                </div>
+              </div>
+
+              <form onsubmit="window.AimanStore.saveProduct(event)">
+                <input type="hidden" id="editProductId" value="">
+                <div class="admin-form-grid">
+                  <div class="form-group" style="grid-column: span 2;">
+                    <label>Product Title *</label>
+                    <input type="text" id="prodTitleInput" required placeholder="e.g. Royal Crimson Heavy Zardozi Bridal Silk Rida">
+                  </div>
+                  <div class="form-group">
+                    <label>Category *</label>
+                    <select id="prodCategorySelect" required>
+                      <option value="heavy-rida">👑 Heavy Rida / Bridal</option>
+                      <option value="silk-rida">🥻 Silk Rida</option>
+                      <option value="new-arrivals">✨ New Arrivals</option>
+                      <option value="cotton-pret">🌸 Cotton Pret</option>
+                      <option value="boski-fabric">🧵 Boski Fabric</option>
+                      <option value="bags-batwas">👜 Bags &amp; Batwas</option>
+                      <option value="pouches">💄 Vanity &amp; Topi Pouches</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Stock Status *</label>
+                    <select id="prodStockStatusSelect" required>
+                      <option value="in-stock">🟢 In Stock (Ready for Dispatch)</option>
+                      <option value="booked">🟡 Booked (Under Stitching / Reserved)</option>
+                      <option value="sold-out">🔴 Sold Out (Out of Stock)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Sale Price (PKR) *</label>
+                    <input type="number" id="prodPriceInput" required min="1" placeholder="e.g. 6500" oninput="window.AimanStore.updateProductFormMarginHint()">
+                  </div>
+                  <div class="form-group">
+                    <label>Cost / Making (PKR)</label>
+                    <input type="number" id="prodCostInput" min="0" placeholder="Kapra + Karigari e.g. 4200" oninput="window.AimanStore.updateProductFormMarginHint()">
+                  </div>
+                  <div class="form-group">
+                    <label>Strike Price (Optional)</label>
+                    <input type="number" id="prodRegPriceInput" min="0" placeholder="Leave blank if no strike price" oninput="window.AimanStore.updateProductFormMarginHint()">
+                  </div>
+                  <div class="form-group">
+                    <label>Discount % (Optional)</label>
+                    <input type="number" id="prodDiscountInput" min="0" max="95" placeholder="e.g. 15 or 0">
+                  </div>
+                  <div class="form-group">
+                    <label>Fabric / Material (Optional)</label>
+                    <input type="text" id="prodFabricInput" placeholder="e.g. Satin Cotton, Pure Silk, Boski">
+                  </div>
+                  <div class="form-group">
+                    <label>Live Unit Profit Margin</label>
+                    <div id="prodProfitHint" style="padding:9px 12px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; font-size:0.84rem; font-weight:600; color:#475569;">
+                      Enter Sale &amp; Cost Price to preview profit
+                    </div>
+                  </div>
+                  <div class="form-group" style="grid-column: span 2;">
+                    <label>Description / Notes (Optional)</label>
+                    <textarea id="prodDescriptionInput" rows="2" placeholder="Needlework details, lace finishing, matching batwa notes..."></textarea>
+                  </div>
+
+                  <div class="form-group" style="grid-column: span 2;">
+                    <label>Main Product Image (Device se Upload karein ya URL dein) *</label>
+                    <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px; flex-wrap:wrap;">
+                      <input type="file" id="prodFileInput" accept="image/*" style="display:none;" onchange="window.AimanStore.handleProductImageUpload(event)">
+                      <button type="button" class="admin-btn" onclick="document.getElementById('prodFileInput').click()" style="background:#0f766e; color:#fff; border:none; padding:10px 18px; border-radius:8px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:8px;">
+                        <i class="fas fa-camera"></i> <span>Upload Photo from Device</span>
+                      </button>
+                      <span id="prodUploadFileName" style="font-size:0.82rem; color:#64748b; font-style:italic;">No file selected</span>
+                    </div>
+
+                    <input type="text" id="prodImageInput" required placeholder="Upload image above or paste image URL">
+
+                    <div id="prodImagePreviewWrap" style="display:none; margin-top:12px; align-items:center; gap:15px; padding:12px 16px; background:#f0fdfa; border:1.5px dashed #0f766e; border-radius:8px;">
+                      <img id="prodImagePreview" src="" alt="Live Preview" style="width:75px; height:95px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;">
+                      <div>
+                        <span style="font-size:0.88rem; font-weight:700; color:#0f766e; display:block;"><i class="fas fa-circle-check"></i> Main Image Loaded</span>
+                        <span id="prodUploadStatus" style="font-size:0.78rem; color:#475569;">Optimized &amp; ready to save to MongoDB Atlas.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- EXTRA GALLERY PHOTOS -->
+                  <div class="form-group" style="grid-column: span 2; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 14px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap:wrap; gap:6px;">
+                      <label style="font-weight: 700; color: #1e293b; font-size: 0.86rem; margin: 0;">
+                        <i class="fas fa-images" style="color: #7a0b1a;"></i> Extra Gallery Photos (Optional 3 Angle Pictures)
+                      </label>
+                      <span style="font-size: 0.74rem; color: #64748b;">Detail shots, Back/Parda view, Batwa</span>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top:8px;">
+                      <div class="gallery-slot-box" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
+                        <span style="font-size: 0.78rem; font-weight: 600; color: #334155; display: block; margin-bottom: 6px;">📸 Angle 2 (Back / Parda)</span>
+                        <input type="file" id="galFileInput1" accept="image/*" style="display: none;" onchange="window.AimanStore.handleGalleryImageUpload(event, 1)">
+                        <button type="button" class="admin-btn" onclick="document.getElementById('galFileInput1').click()" style="background: #f1f5f9; color:#334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; font-size: 0.76rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;">
+                          <i class="fas fa-camera"></i> <span>Select Photo</span>
+                        </button>
+                        <input type="text" id="galInput1" placeholder="Image URL or Path" style="font-size: 0.75rem; margin-top: 8px; padding: 6px 8px; width: 100%; border: 1px solid #e2e8f0; border-radius: 4px;" oninput="window.AimanStore.previewGallerySlot(1)">
+                        <div id="galPreviewWrap1" style="display: none; margin-top: 8px; position: relative;">
+                          <img id="galPreview1" src="" style="width: 100%; height: 85px; object-fit: cover; border-radius: 4px; border: 1px solid #e2e8f0;">
+                          <button type="button" onclick="window.AimanStore.removeGallerySlot(1)" title="Remove Image" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 0.75rem; cursor: pointer; line-height: 1;">&times;</button>
+                        </div>
+                      </div>
+
+                      <div class="gallery-slot-box" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
+                        <span style="font-size: 0.78rem; font-weight: 600; color: #334155; display: block; margin-bottom: 6px;">🔍 Angle 3 (Work Close-up)</span>
+                        <input type="file" id="galFileInput2" accept="image/*" style="display: none;" onchange="window.AimanStore.handleGalleryImageUpload(event, 2)">
+                        <button type="button" class="admin-btn" onclick="document.getElementById('galFileInput2').click()" style="background: #f1f5f9; color:#334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; font-size: 0.76rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;">
+                          <i class="fas fa-camera"></i> <span>Select Photo</span>
+                        </button>
+                        <input type="text" id="galInput2" placeholder="Image URL or Path" style="font-size: 0.75rem; margin-top: 8px; padding: 6px 8px; width: 100%; border: 1px solid #e2e8f0; border-radius: 4px;" oninput="window.AimanStore.previewGallerySlot(2)">
+                        <div id="galPreviewWrap2" style="display: none; margin-top: 8px; position: relative;">
+                          <img id="galPreview2" src="" style="width: 100%; height: 85px; object-fit: cover; border-radius: 4px; border: 1px solid #e2e8f0;">
+                          <button type="button" onclick="window.AimanStore.removeGallerySlot(2)" title="Remove Image" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 0.75rem; cursor: pointer; line-height: 1;">&times;</button>
+                        </div>
+                      </div>
+
+                      <div class="gallery-slot-box" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
+                        <span style="font-size: 0.78rem; font-weight: 600; color: #334155; display: block; margin-bottom: 6px;">👜 Angle 4 (Batwa / Detail)</span>
+                        <input type="file" id="galFileInput3" accept="image/*" style="display: none;" onchange="window.AimanStore.handleGalleryImageUpload(event, 3)">
+                        <button type="button" class="admin-btn" onclick="document.getElementById('galFileInput3').click()" style="background: #f1f5f9; color:#334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; font-size: 0.76rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;">
+                          <i class="fas fa-camera"></i> <span>Select Photo</span>
+                        </button>
+                        <input type="text" id="galInput3" placeholder="Image URL or Path" style="font-size: 0.75rem; margin-top: 8px; padding: 6px 8px; width: 100%; border: 1px solid #e2e8f0; border-radius: 4px;" oninput="window.AimanStore.previewGallerySlot(3)">
+                        <div id="galPreviewWrap3" style="display: none; margin-top: 8px; position: relative;">
+                          <img id="galPreview3" src="" style="width: 100%; height: 85px; object-fit: cover; border-radius: 4px; border: 1px solid #e2e8f0;">
+                          <button type="button" onclick="window.AimanStore.removeGallerySlot(3)" title="Remove Image" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 0.75rem; cursor: pointer; line-height: 1;">&times;</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:10px;">
+                  <button type="submit" class="admin-btn admin-btn-success" id="btnSubmitProduct" style="padding:10px 22px;">
+                    <i class="fas fa-floppy-disk"></i> Save Product to Catalog
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Section: Searchable Live Products Table -->
+            <div class="admin-section-box" id="adminInventorySection">
+              <div class="admin-section-header">
+                <h3><i class="fas fa-boxes-stacked" style="color:#4f46e5;"></i> Current Website Catalog (<span id="totalProductsCount">0</span>)</h3>
+                <div id="inventoryStatusSummary" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+              </div>
+
+              <div class="admin-toolbar-row">
+                <div class="admin-filter-group">
+                  <div class="admin-search-wrap">
+                    <i class="fas fa-magnifying-glass"></i>
+                    <input type="text" id="prodSearchInput" placeholder="Search rida, fabric, or product ID..." oninput="window.AimanStore.renderAdminProducts()">
+                  </div>
+                  <select id="prodCategoryFilter" class="admin-filter-select" onchange="window.AimanStore.renderAdminProducts()">
+                    <option value="all">All Categories</option>
                     <option value="heavy-rida">👑 Heavy Rida / Bridal</option>
                     <option value="silk-rida">🥻 Silk Rida</option>
                     <option value="new-arrivals">✨ New Arrivals</option>
                     <option value="cotton-pret">🌸 Cotton Pret</option>
                     <option value="boski-fabric">🧵 Boski Fabric</option>
                     <option value="bags-batwas">👜 Bags &amp; Batwas</option>
-                    <option value="pouches">💄 Vanity &amp; Topi Pouches</option>
+                    <option value="pouches">💄 Vanity &amp; Pouches</option>
+                  </select>
+                  <select id="prodStatusFilter" class="admin-filter-select" onchange="window.AimanStore.renderAdminProducts()">
+                    <option value="all">All Stock Statuses</option>
+                    <option value="in-stock">🟢 In Stock</option>
+                    <option value="booked">🟡 Booked</option>
+                    <option value="sold-out">🔴 Sold Out</option>
+                    <option value="missing-cost">⚠️ Missing Cost Price</option>
+                  </select>
+                  <select id="prodSortFilter" class="admin-filter-select" onchange="window.AimanStore.renderAdminProducts()">
+                    <option value="default">Default Order</option>
+                    <option value="price-desc">Price: High to Low</option>
+                    <option value="price-asc">Price: Low to High</option>
+                    <option value="title-asc">Title: A to Z</option>
                   </select>
                 </div>
-                <div class="form-group">
-                  <label>Stock Status (Product Status) *</label>
-                  <select id="prodStockStatusSelect" required>
-                    <option value="in-stock">🟢 In Stock (Ready for Dispatch)</option>
-                    <option value="booked">🟡 Booked (Under Stitching / Reserved)</option>
-                    <option value="sold-out">🔴 Sold Out (Out of Stock)</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>Sale Price (PKR) *</label>
-                  <input type="number" id="prodPriceInput" required min="1" placeholder="e.g. 15500">
-                </div>
-                <div class="form-group">
-                  <label>Cost / Making Price (PKR) <span style="font-size:0.75rem; color:#64748b; font-weight:normal;">(Kapra + Karigari)</span></label>
-                  <input type="number" id="prodCostInput" min="0" placeholder="e.g. 8500">
-                </div>
-                <div class="form-group">
-                  <label>Original Strike Price (PKR)</label>
-                  <input type="number" id="prodRegPriceInput" placeholder="e.g. 24000">
-                </div>
-                <div class="form-group">
-                  <label>Discount Badge (%)</label>
-                  <input type="number" id="prodDiscountInput" placeholder="e.g. 35 (shows as -35%)">
-                </div>
-                <div class="form-group" style="grid-column: span 2;">
-                  <label style="display:block; margin-bottom:8px; font-weight:600;">Product Image (Laptop se Upload karein ya URL dein) *</label>
-                  
-                  <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px; flex-wrap:wrap;">
-                    <input type="file" id="prodFileInput" accept="image/*" style="display:none;" onchange="window.AimanStore.handleProductImageUpload(event)">
-                    <button type="button" class="admin-btn" onclick="document.getElementById('prodFileInput').click()" style="background:#0f766e; color:#fff; border:none; padding:10px 18px; border-radius:6px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:8px;">
-                      <i class="fas fa-camera"></i> <span>Laptop se Image Select Karein</span>
-                    </button>
-                    <span id="prodUploadFileName" style="font-size:0.85rem; color:#64748b; font-style:italic;">No file selected</span>
-                  </div>
-
-                  <input type="text" id="prodImageInput" required placeholder="Upload image above or paste image URL">
-
-                  <div id="prodImagePreviewWrap" style="display:none; margin-top:12px; align-items:center; gap:15px; padding:12px 16px; background:#f0fdfa; border:1.5px dashed #0f766e; border-radius:8px;">
-                    <img id="prodImagePreview" src="" alt="Live Preview" style="width:75px; height:95px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1; box-shadow:0 3px 8px rgba(0,0,0,0.12);">
-                    <div>
-                      <span style="font-size:0.9rem; font-weight:700; color:#0f766e; display:block;"><i class="fas fa-circle-check"></i> Image Successfully Loaded</span>
-                      <span id="prodUploadStatus" style="font-size:0.8rem; color:#475569;">Ready to be saved to catalog &amp; permanent storage.</span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- EXTRA GALLERY PHOTOS (Angle 2, Angle 3, Angle 4 - Underneath PDP Main View) -->
-                <div class="form-group" style="grid-column: span 2; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-top: 5px;">
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap:wrap; gap:6px;">
-                    <label style="font-weight: 700; color: #1e293b; font-size: 0.92rem; margin: 0;">
-                      <i class="fas fa-images" style="color: #7a0b1a;"></i> Extra Gallery Photos (Niche ki 3 Angle Pictures)
-                    </label>
-                    <span style="font-size: 0.78rem; color: #64748b; font-style:italic;">Optional — Detail shots, Back/Parda view, Batwa</span>
-                  </div>
-                  <p style="font-size: 0.8rem; color: #64748b; margin-bottom: 12px; line-height: 1.4;">
-                    Product Detail Page par badi picture ke niche jo thumbnails aati hain, unki 3 pictures yahan se upload karein:
-                  </p>
-
-                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;">
-                    <!-- Gallery Angle 2 -->
-                    <div class="gallery-slot-box" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
-                      <span style="font-size: 0.8rem; font-weight: 600; color: #334155; display: block; margin-bottom: 6px;">📸 Angle 2 (Back / Parda)</span>
-                      <input type="file" id="galFileInput1" accept="image/*" style="display: none;" onchange="window.AimanStore.handleGalleryImageUpload(event, 1)">
-                      <button type="button" class="admin-btn" onclick="document.getElementById('galFileInput1').click()" style="background: #f1f5f9; color:#334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; font-size: 0.78rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;">
-                        <i class="fas fa-camera"></i> <span>Select Photo</span>
-                      </button>
-                      <input type="text" id="galInput1" placeholder="Image URL or Path" style="font-size: 0.75rem; margin-top: 8px; padding: 6px 8px; width: 100%; border: 1px solid #e2e8f0; border-radius: 4px;" oninput="window.AimanStore.previewGallerySlot(1)">
-                      <div id="galPreviewWrap1" style="display: none; margin-top: 8px; position: relative;">
-                        <img id="galPreview1" src="" style="width: 100%; height: 85px; object-fit: cover; border-radius: 4px; border: 1px solid #e2e8f0;">
-                        <button type="button" onclick="window.AimanStore.removeGallerySlot(1)" title="Remove Image" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 0.75rem; cursor: pointer; line-height: 1;">&times;</button>
-                      </div>
-                    </div>
-
-                    <!-- Gallery Angle 3 -->
-                    <div class="gallery-slot-box" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
-                      <span style="font-size: 0.8rem; font-weight: 600; color: #334155; display: block; margin-bottom: 6px;">🔍 Angle 3 (Work Close-up)</span>
-                      <input type="file" id="galFileInput2" accept="image/*" style="display: none;" onchange="window.AimanStore.handleGalleryImageUpload(event, 2)">
-                      <button type="button" class="admin-btn" onclick="document.getElementById('galFileInput2').click()" style="background: #f1f5f9; color:#334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; font-size: 0.78rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;">
-                        <i class="fas fa-camera"></i> <span>Select Photo</span>
-                      </button>
-                      <input type="text" id="galInput2" placeholder="Image URL or Path" style="font-size: 0.75rem; margin-top: 8px; padding: 6px 8px; width: 100%; border: 1px solid #e2e8f0; border-radius: 4px;" oninput="window.AimanStore.previewGallerySlot(2)">
-                      <div id="galPreviewWrap2" style="display: none; margin-top: 8px; position: relative;">
-                        <img id="galPreview2" src="" style="width: 100%; height: 85px; object-fit: cover; border-radius: 4px; border: 1px solid #e2e8f0;">
-                        <button type="button" onclick="window.AimanStore.removeGallerySlot(2)" title="Remove Image" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 0.75rem; cursor: pointer; line-height: 1;">&times;</button>
-                      </div>
-                    </div>
-
-                    <!-- Gallery Angle 4 -->
-                    <div class="gallery-slot-box" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
-                      <span style="font-size: 0.8rem; font-weight: 600; color: #334155; display: block; margin-bottom: 6px;">👜 Angle 4 (Batwa / Detail)</span>
-                      <input type="file" id="galFileInput3" accept="image/*" style="display: none;" onchange="window.AimanStore.handleGalleryImageUpload(event, 3)">
-                      <button type="button" class="admin-btn" onclick="document.getElementById('galFileInput3').click()" style="background: #f1f5f9; color:#334155; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; font-size: 0.78rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto;">
-                        <i class="fas fa-camera"></i> <span>Select Photo</span>
-                      </button>
-                      <input type="text" id="galInput3" placeholder="Image URL or Path" style="font-size: 0.75rem; margin-top: 8px; padding: 6px 8px; width: 100%; border: 1px solid #e2e8f0; border-radius: 4px;" oninput="window.AimanStore.previewGallerySlot(3)">
-                      <div id="galPreviewWrap3" style="display: none; margin-top: 8px; position: relative;">
-                        <img id="galPreview3" src="" style="width: 100%; height: 85px; object-fit: cover; border-radius: 4px; border: 1px solid #e2e8f0;">
-                        <button type="button" onclick="window.AimanStore.removeGallerySlot(3)" title="Remove Image" style="position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.65); color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; font-size: 0.75rem; cursor: pointer; line-height: 1;">&times;</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </div>
-              <div style="display:flex; justify-content:flex-end; gap:10px;">
-                <button type="submit" class="admin-btn admin-btn-success" id="btnSubmitProduct">
-                  <i class="fas fa-floppy-disk"></i> Save Product to Catalog
-                </button>
+
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Photo</th>
+                      <th>Product Title</th>
+                      <th>Category</th>
+                      <th>Stock Status</th>
+                      <th>Price &amp; Cost</th>
+                      <th>Discount</th>
+                      <th>Quick Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adminProductsTableBody">
+                    <!-- Injected dynamically -->
+                  </tbody>
+                </table>
               </div>
-            </form>
+            </div>
           </div>
 
-          <!-- Section: Live Products List Table -->
-          <div class="admin-section-box">
-            <div class="admin-section-header">
-              <h3><i class="fas fa-boxes-stacked"></i> Current Products on Website (<span id="totalProductsCount">0</span>)</h3>
+          <!-- ===============================================================
+               TAB 3: EXPENSES & OPERATING P&L
+               =============================================================== -->
+          <div id="adminTabExpenses" class="admin-tab-pane" style="display:none;">
+            <div class="admin-kpi-grid">
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Total Operating Expenses</div>
+                  <div class="admin-kpi-value" id="expStatTotal" style="color:#dc2626;">Rs. 0</div>
+                  <div class="admin-kpi-sub" id="expStatCount">0 Entries recorded</div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#fef2f2; color:#dc2626;"><i class="fas fa-receipt"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">This Month Expenses</div>
+                  <div class="admin-kpi-value" id="expStatMonth" style="color:#d97706;">Rs. 0</div>
+                  <div class="admin-kpi-sub">Current calendar month</div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#fffbeb; color:#d97706;"><i class="fas fa-calendar-days"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">Gross Profit (Sales)</div>
+                  <div class="admin-kpi-value" id="expStatGrossProfit" style="color:#059669;">Rs. 0</div>
+                  <div class="admin-kpi-sub">Before operating expenses</div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#ecfdf5; color:#059669;"><i class="fas fa-sack-dollar"></i></div>
+              </div>
+
+              <div class="admin-kpi-card">
+                <div class="admin-kpi-meta">
+                  <div class="admin-kpi-label">True Net Profit (After Expenses)</div>
+                  <div class="admin-kpi-value" id="expStatTrueNet" style="color:#7a0b1a;">Rs. 0</div>
+                  <div class="admin-kpi-sub">Final take-home atelier profit</div>
+                </div>
+                <div class="admin-kpi-icon" style="background:#fdf2f4; color:#7a0b1a;"><i class="fas fa-gem"></i></div>
+              </div>
             </div>
-            <div class="admin-table-wrap">
-              <table class="admin-table">
-                <thead>
-                  <tr>
-                    <th>Image</th>
-                    <th>Title</th>
-                    <th>Category</th>
-                    <th>Stock Status</th>
-                    <th>Price</th>
-                    <th>Discount</th>
-                    <th>Quick Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="adminProductsTableBody">
+
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-plus-circle" style="color:#dc2626;"></i> Record Atelier Business Expense</h3>
+                  <span style="font-size:0.78rem; color:#64748b;">Track fabric rolls, karigar wages, laces, TCS courier &amp; packaging costs</span>
+                </div>
+              </div>
+              <form id="recordExpenseForm" onsubmit="window.AimanStore.recordExpense(event)">
+                <div class="admin-form-grid">
+                  <div class="form-group" style="grid-column: span 2;">
+                    <label>Expense Title / Description *</label>
+                    <input type="text" id="expTitleInput" required placeholder="e.g. GPO Lace Bundle + Satin Silk Bolt">
+                  </div>
+                  <div class="form-group">
+                    <label>Category *</label>
+                    <select id="expCategorySelect" required>
+                      <option value="Fabric Sourcing">Fabric Sourcing (Kapra)</option>
+                      <option value="Karigari & Embroidery">Karigari &amp; Embroidery</option>
+                      <option value="Tailoring & Stitching">Tailoring &amp; Stitching</option>
+                      <option value="Lace & Accessories">Lace, Moti &amp; Accessories</option>
+                      <option value="Courier & Packaging">TCS Courier &amp; Packaging</option>
+                      <option value="Marketing & Ads">Marketing &amp; Social Ads</option>
+                      <option value="Atelier Misc">Atelier Utilities / Misc</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>Amount (PKR) *</label>
+                    <input type="number" id="expAmountInput" required min="1" placeholder="e.g. 5000">
+                  </div>
+                  <div class="form-group">
+                    <label>Date *</label>
+                    <input type="date" id="expDateInput" required>
+                  </div>
+                  <div class="form-group">
+                    <label>Notes / Vendor</label>
+                    <input type="text" id="expNotesInput" placeholder="e.g. Tariq Road vendor / Paid Cash">
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end;">
+                  <button type="submit" id="btnSubmitExpense" class="admin-btn admin-btn-danger" style="padding:10px 22px;">
+                    <i class="fas fa-plus"></i> Save Expense Entry
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <h3><i class="fas fa-file-invoice-dollar" style="color:#7a0b1a;"></i> Expense History</h3>
+              </div>
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr><th>Date</th><th>Title</th><th>Category</th><th>Notes</th><th>Amount (PKR)</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="expensesTableBody">
+                    <tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b;">No expenses recorded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               TAB 4: ORDERS, CUSTOM STITCHING & REVIEWS
+               =============================================================== -->
+          <div id="adminTabOrders" class="admin-tab-pane" style="display:none;">
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-bag-shopping" style="color:#4f46e5;"></i> Storefront Online Orders (<span id="adminOrdersCount">0</span>)</h3>
+                  <span style="font-size:0.78rem; color:#64748b;">Orders submitted through checkout</span>
+                </div>
+              </div>
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr><th>Order #</th><th>Customer</th><th>Phone / City</th><th>Items</th><th>Total</th><th>Status</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="adminOrdersTableBody">
+                    <tr><td colspan="7" style="text-align:center; padding:22px; color:#64748b;">No website checkout orders yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-scissors" style="color:#0f766e;"></i> Custom Stitching &amp; Naap Inquiries (<span id="adminStitchingCount">0</span>)</h3>
+                  <span style="font-size:0.78rem; color:#64748b;">Bespoke measurements &amp; tailoring requests</span>
+                </div>
+              </div>
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr><th>Client</th><th>Phone</th><th>Garment / Fabric</th><th>Measurements</th><th>Status</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="adminStitchingTableBody">
+                    <tr><td colspan="6" style="text-align:center; padding:22px; color:#64748b;">No custom stitching inquiries yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-star" style="color:#f59e0b;"></i> Customer Reviews (<span id="adminReviewsCount">0</span>)</h3>
+                  <span style="font-size:0.78rem; color:#64748b;">Moderate product reviews stored in MongoDB</span>
+                </div>
+              </div>
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr><th>Product</th><th>Customer</th><th>Rating</th><th>Comment</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="adminReviewsTableBody">
+                    <tr><td colspan="5" style="text-align:center; padding:22px; color:#64748b;">No customer reviews stored in database yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               TAB 5: RED BAR ANNOUNCEMENTS & STORE SETTINGS
+               =============================================================== -->
+          <div id="adminTabHero" class="admin-tab-pane" style="display:none;">
+            <div class="admin-section-box" style="border-left: 4px solid #7a0b1a;">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-bullhorn" style="color:#dc2626;"></i> Top Red Announcement Marquee Bar (Patti ka Text)</h3>
+                  <span style="font-size:0.8rem; color:#64748b;">Navbar ke upar red patti par chalne wala text yahan se change karein</span>
+                </div>
+              </div>
+              <form onsubmit="window.AimanStore.saveAnnouncement(event)">
+                <div class="form-group" style="margin-bottom:14px;">
+                  <label>Scrolling Announcement Text:</label>
+                  <input type="text" id="announcementTextInput" value="Summer Sale Live now – Flat 50% off – Free shipping Nationwide" required oninput="const b=document.getElementById('announcementLiveBadge'); if(b) b.textContent=this.value;">
+                </div>
+
+                <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:12px 16px; margin-bottom:14px;">
+                  <span style="font-size:0.75rem; font-weight:700; color:#991b1b; text-transform:uppercase; letter-spacing:0.05em; display:block; margin-bottom:4px;">Live Preview:</span>
+                  <div style="background:#7a0b1a; color:#fff; padding:6px 14px; border-radius:4px; font-size:0.85rem; font-weight:600; display:inline-block;" id="announcementLiveBadge">
+                    Summer Sale Live now – Flat 50% off – Free shipping Nationwide
+                  </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end;">
+                  <button type="submit" id="btnSaveAnnouncement" class="admin-btn admin-btn-success" style="padding:10px 22px; font-weight:600;">
+                    <i class="fas fa-floppy-disk"></i> Update Red Marquee Bar
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-section-box">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-images" style="color:#7a0b1a;"></i> Homepage Hero Banners Manager</h3>
+                  <span style="font-size:0.8rem; color:#64748b;">Website ke top par chalne wale panoramic banners ko yahan se live badlein ya naya slide add karein</span>
+                </div>
+                <button type="button" class="admin-btn admin-btn-primary" onclick="window.AimanStore.addNewHeroBanner()">
+                  <i class="fas fa-plus"></i> Add New Slide
+                </button>
+              </div>
+
+              <form onsubmit="window.AimanStore.saveHeroBanners(event)">
+                <div id="adminHeroBannersList">
                   <!-- Injected dynamically -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+                </div>
 
-        <!-- TAB 3: RED BAR ANNOUNCEMENTS & STORE SETTINGS -->
-        <div id="adminTabHero" class="admin-tab-pane" style="display:none;">
-          <div class="admin-section-box" style="border-left: 4px solid #7a0b1a;">
-            <div class="admin-section-header">
-              <h3><i class="fas fa-bullhorn" style="color:#dc2626;"></i> Top Red Announcement Marquee Bar (Patti ka Text)</h3>
-              <span style="font-size:0.82rem; color:#777;">Navbar k upr red patti par chalny wala text yahan se change karein</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; padding-top:16px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:10px;">
+                  <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.resetHeroBannersToDefault()">
+                    <i class="fas fa-rotate-left"></i> Reset to Default Banners
+                  </button>
+                  <button type="submit" id="btnSaveHeroBanners" class="admin-btn admin-btn-success" style="padding:10px 24px; font-weight:700;">
+                    <i class="fas fa-floppy-disk"></i> Save &amp; Publish Hero Banners
+                  </button>
+                </div>
+              </form>
             </div>
-            <form onsubmit="window.AimanStore.saveAnnouncement(event)">
-              <div class="form-group" style="margin-bottom:16px;">
-                <label style="font-weight:600; display:block; margin-bottom:6px;">Scrolling Announcement Text (Patti Par Jo Likha Hai):</label>
-                <input type="text" id="announcementTextInput" value="Summer Sale Live now – Flat 50% off – Free shipping Nationwide" required style="font-size:0.95rem; font-weight:500;">
-              </div>
 
-              <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:12px 16px; margin-bottom:16px;">
-                <span style="font-size:0.82rem; font-weight:700; color:#991b1b; text-transform:uppercase; letter-spacing:0.05em; display:block; margin-bottom:4px;">Live Preview:</span>
-                <div style="background:#7a0b1a; color:#fff; padding:6px 14px; border-radius:4px; font-size:0.85rem; font-weight:600; display:inline-block;" id="announcementLiveBadge">
-                  Summer Sale Live now – Flat 50% off – Free shipping Nationwide
+            <!-- SHOP BY CATEGORY — MOVING CARDS PICTURES EDITOR -->
+            <div class="admin-section-box" style="border-left: 4px solid #0f766e;">
+              <div class="admin-section-header">
+                <div>
+                  <h3><i class="fas fa-sliders" style="color:#0f766e;"></i> Shop By Category — Moving Cards Pictures Editor</h3>
+                  <span style="font-size:0.8rem; color:#64748b;">'Shop By Category' carousel ke 7 cards ki pictures yahan se update karein:</span>
                 </div>
               </div>
 
-              <div style="display:flex; justify-content:flex-end;">
-                <button type="submit" class="admin-btn admin-btn-success" style="padding:10px 22px; font-weight:600;">
-                  <i class="fas fa-floppy-disk"></i> Update Red Marquee Bar
-                </button>
-              </div>
-            </form>
-          </div>
+              <form onsubmit="window.AimanStore.saveCategoryCards(event)">
+                <div id="adminCategoryCardsList" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 20px;">
+                  <!-- Injected dynamically -->
+                </div>
 
-          <div class="admin-section-box">
-            <div class="admin-section-header">
-              <div>
-                <h3><i class="fas fa-images" style="color:#7a0b1a;"></i> Homepage Hero Banners Manager</h3>
-                <span style="font-size:0.82rem; color:#64748b;">Website ke top par chalne wale panoramic fashion banners ko yahan se live badlein ya naya banner add karein</span>
-              </div>
-              <button type="button" class="admin-btn admin-btn-primary" onclick="window.AimanStore.addNewHeroBanner()">
-                <i class="fas fa-plus"></i> Add New Slide
-              </button>
+                <div style="display:flex; justify-content:space-between; align-items:center; padding-top:16px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:10px;">
+                  <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.resetCategoryCardsToDefault()">
+                    <i class="fas fa-rotate-left"></i> Reset to Default Category Pictures
+                  </button>
+                  <button type="submit" id="btnSaveCategoryCards" class="admin-btn admin-btn-success" style="padding:10px 24px; font-weight:700;">
+                    <i class="fas fa-floppy-disk"></i> Save &amp; Publish Category Pictures
+                  </button>
+                </div>
+              </form>
             </div>
-
-            <form onsubmit="window.AimanStore.saveHeroBanners(event)">
-              <div id="adminHeroBannersList">
-                <!-- Injected dynamically via renderAdminHeroSlides() -->
-              </div>
-
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; padding-top:16px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:10px;">
-                <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.resetHeroBannersToDefault()">
-                  <i class="fas fa-rotate-left"></i> Reset to Default Banners
-                </button>
-                <button type="submit" class="admin-btn admin-btn-success" style="padding:10px 24px; font-weight:700;">
-                  <i class="fas fa-floppy-disk"></i> Save &amp; Publish Hero Banners
-                </button>
-              </div>
-            </form>
           </div>
 
-          <!-- SECTION 3: SHOP BY CATEGORY — MOVING CARDS PICTURES EDITOR -->
-          <div class="admin-section-box" style="border-left: 4px solid #0f766e; margin-top:24px;">
-            <div class="admin-section-header">
-              <div>
-                <h3><i class="fas fa-sliders" style="color:#0f766e;"></i> Shop By Category — Moving Cards Pictures Editor</h3>
-                <span style="font-size:0.82rem; color:#64748b;">Website ke 'Shop By Category' section mein jo 7 cards slide ho rahe hain, unki pictures yahan se badlein:</span>
-              </div>
-            </div>
-
-            <form onsubmit="window.AimanStore.saveCategoryCards(event)">
-              <div id="adminCategoryCardsList" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 20px;">
-                <!-- Injected dynamically via renderAdminCategoryCards() -->
-              </div>
-
-              <div style="display:flex; justify-content:space-between; align-items:center; padding-top:16px; border-top:1px solid #e2e8f0; flex-wrap:wrap; gap:10px;">
-                <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.resetCategoryCardsToDefault()">
-                  <i class="fas fa-rotate-left"></i> Reset to Default Category Pictures
-                </button>
-                <button type="submit" class="admin-btn admin-btn-success" style="padding:10px 24px; font-weight:700;">
-                  <i class="fas fa-floppy-disk"></i> Save &amp; Publish Category Pictures
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
 
+        <!-- Mobile Quick Bottom Nav -->
+        <nav class="admin-mobile-bottom-nav" aria-label="Mobile Admin Tabs">
+          <button type="button" class="admin-mob-nav-item active" id="mobNavOverview" onclick="window.AimanStore.switchAdminTab('overview')">
+            <i class="fas fa-gauge-high"></i><span>Overview</span>
+          </button>
+          <button type="button" class="admin-mob-nav-item" id="mobNavSales" onclick="window.AimanStore.switchAdminTab('sales')">
+            <i class="fas fa-chart-line"></i><span>Sales</span>
+          </button>
+          <button type="button" class="admin-mob-nav-item" id="mobNavProducts" onclick="window.AimanStore.switchAdminTab('products')">
+            <i class="fas fa-shirt"></i><span>Products</span>
+          </button>
+          <button type="button" class="admin-mob-nav-item" id="mobNavExpenses" onclick="window.AimanStore.switchAdminTab('expenses')">
+            <i class="fas fa-receipt"></i><span>Expenses</span>
+          </button>
+          <button type="button" class="admin-mob-nav-item" id="mobNavHero" onclick="window.AimanStore.switchAdminTab('hero')">
+            <i class="fas fa-images"></i><span>Banners</span>
+          </button>
+        </nav>
       </div>
     </div>
   </div>
 
-  <!-- Core Application Logic (Executes Immediately for 0ms First Paint, Synced with MongoDB Atlas) -->
-  <script src="app.js?v=15.0"></script>
+  <!-- Quick Mark Sold Modal (Replaces 4 sequential prompt() dialogs) -->
+  <div class="admin-submodal-overlay" id="adminQuickSaleModal" onclick="if(event.target===this) window.AimanStore.closeQuickSaleModal();">
+    <div class="admin-submodal-card">
+      <div class="admin-submodal-header">
+        <h3><i class="fas fa-check-circle" style="color:#059669;"></i> Quick Mark Product Sold</h3>
+        <button type="button" onclick="window.AimanStore.closeQuickSaleModal()" style="background:none; border:none; font-size:1.4rem; cursor:pointer; color:#64748b;">&times;</button>
+      </div>
+      <form onsubmit="window.AimanStore.submitQuickSaleModal(event)">
+        <input type="hidden" id="qsProdId">
+        <div class="admin-submodal-body">
+          <div style="display:flex; align-items:center; gap:12px; padding:10px 12px; background:#f8fafc; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:14px;">
+            <img id="qsProdImg" src="" alt="" style="width:52px; height:64px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;">
+            <div style="min-width:0;">
+              <strong id="qsProdTitle" style="display:block; font-size:0.9rem; color:#0f172a;">Product</strong>
+              <span id="qsProdMeta" style="font-size:0.76rem; color:#64748b;">Price: Rs. 0</span>
+            </div>
+          </div>
+
+          <div class="admin-form-grid" style="grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="form-group">
+              <label>Quantity Sold *</label>
+              <input type="number" id="qsQty" min="1" value="1" required oninput="window.AimanStore.updateQuickSalePreview()">
+            </div>
+            <div class="form-group">
+              <label>Unit Sale Price (PKR) *</label>
+              <input type="number" id="qsUnitPrice" min="0" required oninput="window.AimanStore.updateQuickSalePreview()">
+            </div>
+            <div class="form-group">
+              <label>Unit Cost (Kapra+Karigari)</label>
+              <input type="number" id="qsUnitCost" min="0" value="0" oninput="window.AimanStore.updateQuickSalePreview()">
+            </div>
+            <div class="form-group">
+              <label>Update Product Stock</label>
+              <select id="qsNewStockStatus">
+                <option value="sold-out">🔴 Mark as Sold Out</option>
+                <option value="booked">🟡 Mark as Booked</option>
+                <option value="in-stock">🟢 Keep In Stock</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Customer Name *</label>
+              <input type="text" id="qsCustomer" required placeholder="e.g. Sakina Bhen">
+            </div>
+            <div class="form-group">
+              <label>Phone / WhatsApp</label>
+              <input type="text" id="qsPhone" placeholder="e.g. 03001234567">
+            </div>
+            <div class="form-group">
+              <label>Payment Method</label>
+              <select id="qsPayment">
+                <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
+                <option value="Meezan Raast">Meezan Bank Raast</option>
+                <option value="EasyPaisa">EasyPaisa</option>
+                <option value="JazzCash">JazzCash</option>
+                <option value="Direct Bank Transfer">Direct Bank Transfer</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Dispatch Status</label>
+              <select id="qsStatus">
+                <option value="Sold - In Stitching">Sold - In Stitching</option>
+                <option value="Dispatched TCS">Dispatched via TCS</option>
+                <option value="Delivered & Paid">Delivered &amp; Paid</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="qsProfitPreview" style="margin-top:8px; padding:10px 12px; border-radius:8px; background:#ecfdf5; border:1px solid #a7f3d0; font-size:0.84rem; font-weight:700; color:#065f46;">
+            Total Sale: Rs. 0 &bull; Profit: Rs. 0
+          </div>
+        </div>
+        <div class="admin-submodal-footer">
+          <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.closeQuickSaleModal()">Cancel</button>
+          <button type="submit" id="btnSubmitQuickSale" class="admin-btn admin-btn-success"><i class="fas fa-check"></i> Record Sale</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Sale Modal -->
+  <div class="admin-submodal-overlay" id="adminEditSaleModal" onclick="if(event.target===this) window.AimanStore.closeEditSaleModal();">
+    <div class="admin-submodal-card">
+      <div class="admin-submodal-header">
+        <h3><i class="fas fa-pen-to-square" style="color:#2563eb;"></i> Edit Sale Record</h3>
+        <button type="button" onclick="window.AimanStore.closeEditSaleModal()" style="background:none; border:none; font-size:1.4rem; cursor:pointer; color:#64748b;">&times;</button>
+      </div>
+      <form onsubmit="window.AimanStore.submitEditSaleModal(event)">
+        <input type="hidden" id="esSaleId">
+        <div class="admin-submodal-body">
+          <div class="admin-form-grid" style="grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="form-group" style="grid-column: span 2;">
+              <label>Product / Item Name *</label>
+              <input type="text" id="esProductName" required>
+            </div>
+            <div class="form-group">
+              <label>Date *</label>
+              <input type="date" id="esDate" required>
+            </div>
+            <div class="form-group">
+              <label>Quantity *</label>
+              <input type="number" id="esQty" min="1" required oninput="window.AimanStore.updateEditSalePreview()">
+            </div>
+            <div class="form-group">
+              <label>Unit Sale Price (PKR) *</label>
+              <input type="number" id="esUnitPrice" min="0" required oninput="window.AimanStore.updateEditSalePreview()">
+            </div>
+            <div class="form-group">
+              <label>Unit Cost Price (PKR)</label>
+              <input type="number" id="esUnitCost" min="0" required oninput="window.AimanStore.updateEditSalePreview()">
+            </div>
+            <div class="form-group">
+              <label>Customer Name</label>
+              <input type="text" id="esCustomer">
+            </div>
+            <div class="form-group">
+              <label>Phone / WhatsApp</label>
+              <input type="text" id="esPhone">
+            </div>
+            <div class="form-group">
+              <label>Payment Method</label>
+              <select id="esPayment">
+                <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
+                <option value="Meezan Raast">Meezan Bank Raast</option>
+                <option value="EasyPaisa">EasyPaisa</option>
+                <option value="JazzCash">JazzCash</option>
+                <option value="Direct Bank Transfer">Direct Bank Transfer</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Status</label>
+              <select id="esStatus">
+                <option value="Sold - In Stitching">Sold - In Stitching</option>
+                <option value="Dispatched TCS">Dispatched via TCS</option>
+                <option value="Delivered & Paid">Delivered &amp; Paid</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="esProfitPreview" style="margin-top:8px; padding:10px 12px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:0.84rem; font-weight:700; color:#1e3a8a;">
+            Updated Total: Rs. 0
+          </div>
+        </div>
+        <div class="admin-submodal-footer">
+          <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.closeEditSaleModal()">Cancel</button>
+          <button type="submit" id="btnSubmitEditSale" class="admin-btn admin-btn-primary"><i class="fas fa-floppy-disk"></i> Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Styled Confirm Modal (Replaces native browser confirm()) -->
+  <div class="admin-submodal-overlay" id="adminConfirmModal" onclick="if(event.target===this) window.AimanStore.resolveAdminConfirm(false);">
+    <div class="admin-submodal-card" style="max-width:420px;">
+      <div class="admin-submodal-header">
+        <h3 id="adminConfirmTitle"><i class="fas fa-triangle-exclamation" style="color:#dc2626;"></i> Confirm Action</h3>
+        <button type="button" onclick="window.AimanStore.resolveAdminConfirm(false)" style="background:none; border:none; font-size:1.4rem; cursor:pointer; color:#64748b;">&times;</button>
+      </div>
+      <div class="admin-submodal-body">
+        <p id="adminConfirmMessage" style="font-size:0.88rem; color:#334155; line-height:1.55; margin:0;"></p>
+        <div id="adminConfirmTypeWrap" style="display:none; margin-top:12px;">
+          <label id="adminConfirmTypeLabel" style="display:block; font-size:0.78rem; font-weight:700; color:#b91c1c; margin-bottom:6px;"></label>
+          <input type="text" id="adminConfirmTypeInput" style="width:100%; padding:8px 12px; border:1.5px solid #fca5a5; border-radius:8px; font-weight:700; font-size:0.9rem;">
+        </div>
+      </div>
+      <div class="admin-submodal-footer">
+        <button type="button" class="admin-btn" style="background:#f1f5f9; color:#475569;" onclick="window.AimanStore.resolveAdminConfirm(false)">Cancel</button>
+        <button type="button" id="adminConfirmOkBtn" class="admin-btn admin-btn-danger" onclick="window.AimanStore.resolveAdminConfirm(true)">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Toast Notification Stack -->
+  <div id="adminToastContainer" class="admin-toast-container"></div>
+
+  <!-- Core Storefront & Sync Engine + Modular Executive Admin Dashboard -->
+  <script src="app.js?v=16.0"></script>
+  <script src="admin.js?v=16.0"></script>
 </body>
 </html>

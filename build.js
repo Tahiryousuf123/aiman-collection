@@ -38,7 +38,9 @@ fs.mkdirSync(distDir, { recursive: true });
 const filesToCopy = [
   'index.html',
   'styles.css',
+  'admin.css',
   'app.js',
+  'admin.js',
   'favicon.svg',
   'googlef360c93cdc6e6eea.html',
   'sitemap.xml',
