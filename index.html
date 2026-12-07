@@ -15,7 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Playfair+Display:ital,wght@0,500;0,700;1,400&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-  <link rel="stylesheet" href="styles.css?v=16.0">
+  <link rel="stylesheet" href="styles.css?v=16.1">
   <link rel="stylesheet" href="admin.css?v=16.0">
 </head>
 <body>
@@ -46,9 +46,8 @@
         </div>
 
         <!-- Elegant Brand Logo -->
-        <a href="#" class="header-brand-logo" onclick="window.AimanStore.closeProductPage(); window.AimanStore.filterCategory('all'); return false;">
-          <span class="brand-calligraphy">ایمن کلیکشن</span>
-          <span class="brand-subtitle">AIMAN COLLECTION • KARACHI ATELIER</span>
+        <a href="#" class="header-brand-logo" onclick="window.AimanStore.closeProductPage(); window.AimanStore.filterCategory('all'); return false;" aria-label="Aiman Collection Home">
+          <img src="images/aiman-navbar-logo.png" alt="Aiman Collection" class="brand-navbar-logo-img" decoding="async" fetchpriority="high">
         </a>
 
         <!-- Top Right: WhatsApp Direct Concierge (Clean & Luxury - No Cart / No Login Clutter) -->
@@ -1314,7 +1313,7 @@
       <div class="footer-grid">
         <!-- Col 1: Brand -->
         <div class="footer-col footer-brand">
-          <span class="brand-calligraphy" style="font-size: 2rem; margin-bottom: 8px;">ایمن کلیکشن</span>
+          <img src="images/aiman-navbar-logo.png" alt="Aiman Collection" class="footer-brand-logo-img" decoding="async">
           <p>
             Bespoke Pakistani luxury pret wear, handcrafted Dawoodi Bohra bridal ridas, festive lawn, and designer accessories tailored with graceful elegance.
           </p>
@@ -1449,8 +1448,8 @@
   <!-- MOBILE DRAWER NAVIGATION (Clean for customers) -->
   <div class="mobile-drawer-overlay" id="mobileDrawer" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:10002;" onclick="if(event.target===this) window.AimanStore.toggleMobileMenu();">
     <div class="mobile-drawer-content" style="background:#ffffff; width:300px; max-width:85vw; height:100%; padding:25px; display:flex; flex-direction:column; box-shadow:0 0 20px rgba(0,0,0,0.2);">
-      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f0f0f0; padding-bottom:15px; margin-bottom:20px;">
-        <span class="brand-calligraphy" style="font-size:1.35rem;">ایمن کلیکشن</span>
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f0f0f0; padding-bottom:12px; margin-bottom:18px;">
+        <img src="images/aiman-navbar-logo.png" alt="Aiman Collection" class="drawer-brand-logo-img" decoding="async">
         <button type="button" onclick="window.AimanStore.toggleMobileMenu()" style="background:none; border:none; font-size:1.6rem; cursor:pointer;">&times;</button>
       </div>
       <ul style="list-style:none; padding:0; margin:0; line-height:2.6;">
