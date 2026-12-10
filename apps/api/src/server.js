@@ -1404,7 +1404,15 @@ app.use((req, res) => {
   if (req.path.startsWith('/api')) {
     return res.status(404).json({ success: false, error: 'Endpoint not found' });
   }
-  res.sendFile(path.join(rootDir, 'index.html'));
+  const indexFile = path.join(rootDir, 'index.html');
+  if (!fs.existsSync(indexFile)) {
+    return res.status(404).send('Frontend assets are served via static CDN output.');
+  }
+  res.sendFile(indexFile, err => {
+    if (err && !res.headersSent) {
+      res.status(err.statusCode || 404).end();
+    }
+  });
 });
 
 /* --------------------------------------------------------------------------
