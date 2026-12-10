@@ -175,6 +175,21 @@ function toProductLite(p, includeGalleryUrls = false) {
   };
 }
 
+const SETTING_IMAGE_FIELDS = ['image', 'desktopImg', 'mobileImg'];
+
+function rewriteSettingImages(obj, key, group, idx, ver) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const out = { ...obj };
+  SETTING_IMAGE_FIELDS.forEach(field => {
+    const val = out[field];
+    if (typeof val === 'string' && val.startsWith('data:image/')) {
+      const slot = group ? `${group}-${idx}-${field}` : `root-${field}`;
+      out[field] = `/api/media/setting/${encodeURIComponent(key)}/${slot}?v=${ver}`;
+    }
+  });
+  return out;
+}
+
 function toSettingsLite(settingDocs) {
   const map = {};
   (settingDocs || []).forEach(doc => {
@@ -182,34 +197,20 @@ function toSettingsLite(settingDocs) {
     const ver = doc.updatedAt ? String(new Date(doc.updatedAt).getTime()) : '1';
     const val = doc.value;
 
-    if (key === 'heroSettings' && val && typeof val === 'object') {
-      const cloned = { ...val };
-      if (Array.isArray(val.slides)) {
-        cloned.slides = val.slides.map((s, idx) => {
-          if (!s || typeof s !== 'object') return s;
-          const img = (typeof s.image === 'string' && s.image.startsWith('data:image/'))
-            ? `/api/media/setting/heroSettings/${idx}?v=${ver}`
-            : (s.image || '');
-          return { ...s, image: img };
-        });
-      }
-      if (typeof cloned.image === 'string' && cloned.image.startsWith('data:image/')) {
-        cloned.image = Array.isArray(cloned.slides) && cloned.slides[0]
-          ? cloned.slides[0].image
-          : `/api/media/setting/heroSettings/main?v=${ver}`;
-      }
-      map[key] = cloned;
+    if (Array.isArray(val)) {
+      map[key] = val.map((item, idx) => rewriteSettingImages(item, key, 'list', idx, ver));
       return;
     }
 
-    if (key === 'categoryCards' && Array.isArray(val)) {
-      map[key] = val.map((card, idx) => {
-        if (!card || typeof card !== 'object') return card;
-        const img = (typeof card.image === 'string' && card.image.startsWith('data:image/'))
-          ? `/api/media/setting/categoryCards/${idx}?v=${ver}`
-          : (card.image || '');
-        return { ...card, image: img };
-      });
+    if (val && typeof val === 'object') {
+      const cloned = rewriteSettingImages(val, key, '', 0, ver);
+      if (Array.isArray(val.bannerSlides)) {
+        cloned.bannerSlides = val.bannerSlides.map((s, idx) => rewriteSettingImages(s, key, 'bannerSlides', idx, ver));
+      }
+      if (Array.isArray(val.slides)) {
+        cloned.slides = val.slides.map((s, idx) => rewriteSettingImages(s, key, 'slides', idx, ver));
+      }
+      map[key] = cloned;
       return;
     }
 
@@ -278,44 +279,67 @@ async function hydrateProxyMediaOnProductWrite(payload, fallbackId = null) {
   return out;
 }
 
+function readSettingSlot(val, slot) {
+  if (!val || typeof val !== 'object') return null;
+  if (slot === 'main') {
+    return val.image || val.bannerSlides?.[0]?.desktopImg || val.slides?.[0]?.image || null;
+  }
+  const rootMatch = String(slot).match(/^root-([a-zA-Z0-9_]+)$/);
+  if (rootMatch && val[rootMatch[1]]) return val[rootMatch[1]];
+
+  const groupMatch = String(slot).match(/^(list|bannerSlides|slides)-(\d+)-([a-zA-Z0-9_]+)$/);
+  if (groupMatch) {
+    const [, group, idxStr, field] = groupMatch;
+    const idx = parseInt(idxStr, 10);
+    const arr = group === 'list' ? (Array.isArray(val) ? val : null) : val[group];
+    if (Array.isArray(arr) && arr[idx] && arr[idx][field]) return arr[idx][field];
+  }
+
+  const idx = parseInt(slot, 10);
+  if (!Number.isNaN(idx)) {
+    if (Array.isArray(val) && val[idx]) return val[idx].image || null;
+    if (Array.isArray(val.bannerSlides) && val.bannerSlides[idx]) {
+      return val.bannerSlides[idx].desktopImg || val.bannerSlides[idx].image || null;
+    }
+    if (Array.isArray(val.slides) && val.slides[idx]) return val.slides[idx].image || null;
+  }
+  return null;
+}
+
 function resolveProxyMediaOnSettingWrite(key, value, existingDoc) {
   if (!existingDoc || !existingDoc.value) return value;
   const prev = existingDoc.value;
-  const resolveSettingUrl = (url, directFallback) => {
-    if (typeof url !== 'string' || !url.startsWith(`/api/media/setting/${key}/`)) return url;
-    const suffix = url.slice(`/api/media/setting/${key}/`.length).split('?')[0];
-    if (suffix === 'main') return prev.image || directFallback || url;
-    const idx = parseInt(suffix, 10);
-    if (!Number.isNaN(idx)) {
-      if (key === 'heroSettings' && Array.isArray(prev.slides) && prev.slides[idx]) {
-        return prev.slides[idx].image || directFallback || url;
+  const restoreFields = (obj, directObjFallback = null) => {
+    if (!obj || typeof obj !== 'object') return obj;
+    const out = { ...obj };
+    SETTING_IMAGE_FIELDS.forEach(field => {
+      const val = out[field];
+      if (typeof val === 'string' && val.startsWith(`/api/media/setting/${key}/`)) {
+        const suffix = val.slice(`/api/media/setting/${key}/`.length).split('?')[0];
+        const restored = readSettingSlot(prev, suffix);
+        if (restored) {
+          out[field] = restored;
+        } else if (directObjFallback && directObjFallback[field]) {
+          out[field] = directObjFallback[field];
+        }
       }
-      if (Array.isArray(prev) && prev[idx]) {
-        return prev[idx].image || directFallback || url;
-      }
-    }
-    return directFallback || url;
+    });
+    return out;
   };
 
-  if (key === 'heroSettings' && value && typeof value === 'object') {
-    const out = { ...value };
-    if (Array.isArray(out.slides)) {
-      out.slides = out.slides.map((s, idx) => (s && typeof s === 'object'
-        ? { ...s, image: resolveSettingUrl(s.image, prev.slides?.[idx]?.image) }
-        : s));
+  if (Array.isArray(value)) {
+    return value.map((item, idx) => restoreFields(item, Array.isArray(prev) ? prev[idx] : null));
+  }
+  if (value && typeof value === 'object') {
+    const out = restoreFields(value, prev);
+    if (Array.isArray(out.bannerSlides)) {
+      out.bannerSlides = out.bannerSlides.map((s, idx) => restoreFields(s, prev.bannerSlides?.[idx]));
     }
-    if (typeof out.image === 'string') {
-      out.image = resolveSettingUrl(out.image, prev.image);
+    if (Array.isArray(out.slides)) {
+      out.slides = out.slides.map((s, idx) => restoreFields(s, prev.slides?.[idx]));
     }
     return out;
   }
-
-  if (key === 'categoryCards' && Array.isArray(value)) {
-    return value.map((c, idx) => (c && typeof c === 'object'
-      ? { ...c, image: resolveSettingUrl(c.image, Array.isArray(prev) ? prev[idx]?.image : '') }
-      : c));
-  }
-
   return value;
 }
 
@@ -326,19 +350,25 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Smart Cache-Control: immutable/edge-cached media & versioned reads, no-store on mutations & sync-meta
+// Smart Cache-Control + Vercel-CDN-Cache-Control: immutable/edge-cached media & versioned reads, no-store on mutations & sync-meta
 app.use((req, res, next) => {
   if (req.path.startsWith('/api')) {
     if (req.method === 'GET' && req.path.startsWith('/api/media/')) {
-      res.set('Cache-Control', req.query.v
+      const policy = req.query.v
         ? 'public, max-age=31536000, s-maxage=31536000, immutable'
-        : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=600');
+        : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=600';
+      res.set('Cache-Control', policy);
+      res.set('CDN-Cache-Control', policy);
+      res.set('Vercel-CDN-Cache-Control', policy);
     } else if (
       req.method === 'GET' &&
       req.query.v &&
       (req.path === '/api/products' || req.path.startsWith('/api/products/') || req.path === '/api/settings')
     ) {
-      res.set('Cache-Control', 'public, max-age=60, s-maxage=86400, stale-while-revalidate=3600');
+      const policy = 'public, max-age=60, s-maxage=86400, stale-while-revalidate=3600';
+      res.set('Cache-Control', policy);
+      res.set('CDN-Cache-Control', policy);
+      res.set('Vercel-CDN-Cache-Control', policy);
     } else {
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.set('Pragma', 'no-cache');
@@ -567,19 +597,7 @@ app.get('/api/media/setting/:key/:slot', async (req, res) => {
     const val = doc && doc.value;
     if (!val) return res.status(404).end();
 
-    let targetImg = null;
-    if (slot === 'main' && val && typeof val === 'object') {
-      targetImg = val.image || (Array.isArray(val.slides) && val.slides[0] ? val.slides[0].image : null);
-    } else {
-      const idx = parseInt(slot, 10);
-      if (!Number.isNaN(idx)) {
-        if (key === 'heroSettings' && Array.isArray(val.slides) && val.slides[idx]) {
-          targetImg = val.slides[idx].image;
-        } else if (Array.isArray(val) && val[idx]) {
-          targetImg = val[idx].image;
-        }
-      }
-    }
+    const targetImg = readSettingSlot(val, slot);
     return sendImageOrRedirect(res, targetImg);
   } catch (err) {
     res.status(500).end();

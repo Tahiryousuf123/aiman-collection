@@ -808,19 +808,24 @@
 
   // Instant State: Cached or Bundled Default (Zero Wait for Network)
   const CACHE_KEY_VERSION = 'aiman_v17_edge_lite';
+  let hasSyncProductsCache = false;
   let products = (function () {
     try {
       const v = localStorage.getItem('aiman_cache_ver');
       if (v !== CACHE_KEY_VERSION) {
         localStorage.removeItem('aiman_products');
+        localStorage.removeItem('aiman_hero_settings');
+        localStorage.removeItem('aiman_category_cards');
+        localStorage.removeItem('aiman_sync_meta');
         localStorage.setItem('aiman_cache_ver', CACHE_KEY_VERSION);
         return DEFAULT_PRODUCTS;
       }
       const stored = JSON.parse(localStorage.getItem('aiman_products'));
       if (Array.isArray(stored) && stored.length > 0) {
+        hasSyncProductsCache = true;
         return stored.map(p => {
           let img = p.image || '';
-          if (knownImageMap[p.id]) {
+          if ((!img || img.startsWith('data:image')) && knownImageMap[p.id]) {
             img = knownImageMap[p.id];
           } else if (img.startsWith('images/') && !img.startsWith('images/uploads')) {
             img = '';
@@ -2369,7 +2374,24 @@
 
   // Smart lightweight sync state (prevents 5MB/8s polling & form overwrites)
   const adminDirtyFlags = { hero: false, categoryCards: false, productForm: false, saleForm: false };
-  const lastSyncMeta = { productsKey: null, salesKey: null, settingsKey: null, expensesCount: null, ordersCount: null };
+  const lastSyncMeta = (function () {
+    const empty = { productsKey: null, salesKey: null, settingsKey: null, expensesCount: null, ordersCount: null };
+    try {
+      const v = localStorage.getItem('aiman_cache_ver');
+      if (v !== CACHE_KEY_VERSION || !hasSyncProductsCache) return empty;
+      const saved = JSON.parse(localStorage.getItem('aiman_sync_meta'));
+      if (saved && saved.cacheVer === CACHE_KEY_VERSION) {
+        return {
+          productsKey: saved.productsKey || null,
+          salesKey: saved.salesKey || null,
+          settingsKey: (heroSettings && saved.settingsKey) ? saved.settingsKey : null,
+          expensesCount: saved.expensesCount ?? null,
+          ordersCount: saved.ordersCount ?? null
+        };
+      }
+    } catch (e) {}
+    return empty;
+  })();
 
   function isAdminPanelVisible() {
     const modal = document.getElementById('adminSuiteModal');
@@ -2404,14 +2426,16 @@
 
   // Dedicated MongoDB Atlas Real-Time Catalog & Image Sync (Edge-cached lite payload)
   function persistSyncMeta() {
-    AimanIDB.set('syncMeta', {
+    const payload = {
       cacheVer: CACHE_KEY_VERSION,
       productsKey: lastSyncMeta.productsKey,
       salesKey: lastSyncMeta.salesKey,
       settingsKey: lastSyncMeta.settingsKey,
       expensesCount: lastSyncMeta.expensesCount,
       ordersCount: lastSyncMeta.ordersCount
-    });
+    };
+    safeSetLocalStorage('aiman_sync_meta', payload);
+    AimanIDB.set('syncMeta', payload);
   }
 
   async function fetchLocalApiProducts(versionTag = '', expectedMetaKey = null) {
@@ -2559,11 +2583,19 @@
   }
 
   // Lightweight Smart Polling (~200 bytes via /api/sync-meta instead of 5 MB full payload)
+  let lastMetaCheckAt = 0;
+  let lastStorefrontPollAt = 0;
+
   async function checkSyncMetaAndPull(opts = {}) {
     if (typeof fetch !== 'function') return;
     const force = Boolean(opts && opts.force);
-    const includeSales = Boolean((opts && opts.includeSales) || isAdminPanelVisible());
+    const adminOpen = isAdminPanelVisible();
+    const includeSales = Boolean((opts && opts.includeSales) || adminOpen);
+    if (!force && document.visibilityState === 'hidden') return; // Zero requests on backgrounded tabs
     if (isAdminEditingInput() && !force) return; // Never interrupt while admin is typing!
+    const now = Date.now();
+    if (!force && now - lastMetaCheckAt < 10000) return; // Debounce rapid focus + visibilitychange bursts
+    lastMetaCheckAt = now;
     try {
       const res = await fetch('/api/sync-meta', { cache: 'no-store' });
       if (!res.ok) {
@@ -2624,14 +2656,17 @@
         salesLedger = idbSales;
         if (validMeta && idbMeta.salesKey) lastSyncMeta.salesKey = idbMeta.salesKey;
       }
-      if (idbHero && typeof idbHero === 'object' && lastSyncMeta.settingsKey === null) {
+      const hadSettingsNull = lastSyncMeta.settingsKey === null;
+      if (idbHero && typeof idbHero === 'object' && hadSettingsNull) {
         heroSettings = idbHero;
-        if (validMeta && idbMeta.settingsKey) lastSyncMeta.settingsKey = idbMeta.settingsKey;
         applyHeroSettings();
       }
-      if (Array.isArray(idbCats) && idbCats.length > 0 && lastSyncMeta.settingsKey === null) {
+      if (Array.isArray(idbCats) && idbCats.length > 0 && hadSettingsNull) {
         categoryCards = idbCats;
         renderCategoryCards();
+      }
+      if (validMeta && idbMeta.settingsKey && hadSettingsNull && idbHero && Array.isArray(idbCats) && idbCats.length > 0) {
+        lastSyncMeta.settingsKey = idbMeta.settingsKey;
       }
       if (Array.isArray(idbExp)) {
         expensesList = idbExp;
@@ -2651,20 +2686,29 @@
     startHeroSlider();
 
     // Instant IDB hydration followed by ~200B sync-meta check (0 MB re-download if unchanged)
-    hydrateFromIndexedDB().finally(() => {
+    const bootHydrationPromise = hydrateFromIndexedDB();
+    bootHydrationPromise.finally(() => {
       checkSyncMetaAndPull();
     });
 
     // Smart lightweight check when user returns to browser tab
-    window.addEventListener('focus', () => checkSyncMetaAndPull());
+    window.addEventListener('focus', () => bootHydrationPromise.finally(() => checkSyncMetaAndPull()));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        checkSyncMetaAndPull();
+        bootHydrationPromise.finally(() => checkSyncMetaAndPull());
       }
     });
 
-    // Periodic lightweight metadata check every 25 seconds (~200 bytes)
-    setInterval(() => checkSyncMetaAndPull(), 25000);
+    // Adaptive lightweight check: 25s when Admin panel open, 3 min on visible storefront
+    setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      if (isAdminPanelVisible()) {
+        checkSyncMetaAndPull();
+      } else if (Date.now() - lastStorefrontPollAt >= 180000) {
+        lastStorefrontPollAt = Date.now();
+        checkSyncMetaAndPull();
+      }
+    }, 25000);
 
     // Check URL routing on load (#product-...)
     const initHash = window.location.hash;

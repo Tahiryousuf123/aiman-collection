@@ -62,8 +62,7 @@ filesToCopy.forEach(file => {
 const dirsToCopy = [
   'images',
   'apps',
-  'packages',
-  'data'
+  'packages'
 ];
 
 dirsToCopy.forEach(dir => {
