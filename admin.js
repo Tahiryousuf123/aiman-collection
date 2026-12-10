@@ -411,10 +411,14 @@
     try {
       const [health] = await Promise.all([
         fetch('/api/health', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
-        bridge.fetchLocalApiProducts(),
-        bridge.fetchLocalApiSales(),
-        bridge.fetchLocalApiSettings(),
-        bridge.fetchAdminExtras()
+        typeof bridge.syncViaMeta === 'function'
+          ? bridge.syncViaMeta({ includeSales: true, force: true })
+          : Promise.all([
+              bridge.fetchLocalApiProducts(),
+              bridge.fetchLocalApiSales(),
+              bridge.fetchLocalApiSettings(),
+              bridge.fetchAdminExtras()
+            ])
       ]);
 
       const state = bridge.getState();
@@ -1589,18 +1593,41 @@
       wrap.style.display = 'flex';
     }
 
-    const gal = Array.isArray(p.gallery) ? p.gallery : [];
-    [1, 2, 3].forEach(slotNum => {
-      const imgVal = gal[slotNum - 1] || '';
-      const input = document.getElementById(`galInput${slotNum}`);
-      const prev = document.getElementById(`galPreview${slotNum}`);
-      const w = document.getElementById(`galPreviewWrap${slotNum}`);
-      if (input) input.value = imgVal;
-      if (prev && w) {
-        if (imgVal) { prev.src = imgVal; w.style.display = 'block'; }
-        else { w.style.display = 'none'; }
-      }
-    });
+    const populateGalleryFields = galArr => {
+      const gal = Array.isArray(galArr) ? galArr : [];
+      [1, 2, 3].forEach(slotNum => {
+        const imgVal = gal[slotNum - 1] || '';
+        const input = document.getElementById(`galInput${slotNum}`);
+        const prev = document.getElementById(`galPreview${slotNum}`);
+        const w = document.getElementById(`galPreviewWrap${slotNum}`);
+        if (input) input.value = imgVal;
+        if (prev && w) {
+          if (imgVal) { prev.src = imgVal; w.style.display = 'block'; }
+          else { w.style.display = 'none'; }
+        }
+      });
+    };
+    populateGalleryFields(p.gallery);
+
+    if (p._lite && !p._fullLoaded && typeof fetch === 'function') {
+      const editedSnapshotId = String(p.id);
+      const verParam = p._v ? `?lite=1&v=${encodeURIComponent(p._v)}` : '?lite=1';
+      fetch(`/api/products/${encodeURIComponent(p.id)}${verParam}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(json => {
+          const fullProd = json && json.data ? json.data : null;
+          if (!fullProd) return;
+          p.gallery = Array.isArray(fullProd.gallery) ? fullProd.gallery : [];
+          p.galleryImages = p.gallery;
+          p._fullLoaded = true;
+          const activeTitle = document.getElementById('prodTitleInput')?.value || '';
+          const activeEditId = document.getElementById('editProductId')?.value || '';
+          if (activeEditId === editedSnapshotId || activeTitle.startsWith(p.title || '')) {
+            populateGalleryFields(p.gallery);
+          }
+        })
+        .catch(() => {});
+    }
 
     document.getElementById('productFormTitle').innerHTML = `<i class="fas fa-pen" style="color:#2563eb;"></i> Edit Product: ${esc(p.title)}`;
     document.getElementById('btnSubmitProduct').innerHTML = '<i class="fas fa-check"></i> Update Product';

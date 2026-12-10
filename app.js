@@ -807,7 +807,7 @@
   }
 
   // Instant State: Cached or Bundled Default (Zero Wait for Network)
-  const CACHE_KEY_VERSION = 'aiman_v16_pro_admin_atlas';
+  const CACHE_KEY_VERSION = 'aiman_v17_edge_lite';
   let products = (function () {
     try {
       const v = localStorage.getItem('aiman_cache_ver');
@@ -1621,6 +1621,7 @@
                   <button type="button" class="pdp-expand-btn" onclick="window.AimanStore.zoomPdpImage()" aria-label="Zoom Image" title="Fullscreen View">
                     <i class="fas fa-expand"></i>
                   </button>
+                  <div id="pdpGalleryArrowsWrap">
                   ${currentPdpGalleryImages.length > 1 ? `
                   <div class="pdp-nav-arrows">
                     <button type="button" class="pdp-arrow-btn" onclick="window.AimanStore.prevGalleryImage()" aria-label="Previous Image">
@@ -1630,13 +1631,13 @@
                       <i class="fas fa-chevron-right"></i>
                     </button>
                   </div>` : ''}
+                  </div>
                   <img id="pdpMainImage" src="${currentPdpGalleryImages[0] || FALLBACK_PRODUCT_IMAGE}" onerror="this.onerror=null; this.src=FALLBACK_PRODUCT_IMAGE;" alt="${p.title}" class="pdp-main-img">
                 </div>
 
-                ${currentPdpGalleryImages.length > 1 ? `
-                <div class="pdp-thumbnails-strip" id="pdpThumbnailsStrip">
+                <div class="pdp-thumbnails-strip" id="pdpThumbnailsStrip" style="${currentPdpGalleryImages.length > 1 ? '' : 'display:none;'}">
                   ${thumbnailsHtml}
-                </div>` : ''}
+                </div>
               </div>
 
               <!-- Right Column: Info & Purchase Actions (Matching Screenshot 2) -->
@@ -1772,6 +1773,45 @@
       if (pdp) pdp.style.display = 'block';
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      // Lazily hydrate extra product gallery angles when opening a lite catalog item
+      if (pdpEl && p._lite && !p._fullLoaded && typeof fetch === 'function') {
+        const verParam = p._v ? `?lite=1&v=${encodeURIComponent(p._v)}` : '?lite=1';
+        fetch(`/api/products/${encodeURIComponent(p.id)}${verParam}`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(json => {
+            const fullProd = json && json.data ? json.data : null;
+            if (!fullProd) return;
+            p.gallery = Array.isArray(fullProd.gallery) ? fullProd.gallery : [];
+            p.galleryImages = p.gallery;
+            p._fullLoaded = true;
+            if (currentPdpProduct && String(currentPdpProduct.id) === String(p.id)) {
+              currentPdpGalleryImages = buildProductGallery(p);
+              const stripEl = document.getElementById('pdpThumbnailsStrip');
+              const arrowsWrap = document.getElementById('pdpGalleryArrowsWrap');
+              if (stripEl && currentPdpGalleryImages.length > 1) {
+                stripEl.innerHTML = currentPdpGalleryImages.map((img, idx) => `
+                  <div class="pdp-thumb-item ${idx === currentPdpImageIndex ? 'active' : ''}" id="pdpThumb_${idx}" onclick="window.AimanStore.selectGalleryImage(${idx})">
+                    <img src="${img || FALLBACK_PRODUCT_IMAGE}" onerror="this.onerror=null; this.src=FALLBACK_PRODUCT_IMAGE;" alt="Angle ${idx + 1}">
+                  </div>
+                `).join('');
+                stripEl.style.display = '';
+              }
+              if (arrowsWrap && currentPdpGalleryImages.length > 1) {
+                arrowsWrap.innerHTML = `
+                  <div class="pdp-nav-arrows">
+                    <button type="button" class="pdp-arrow-btn" onclick="window.AimanStore.prevGalleryImage()" aria-label="Previous Image">
+                      <i class="fas fa-chevron-left"></i>
+                    </button>
+                    <button type="button" class="pdp-arrow-btn" onclick="window.AimanStore.nextGalleryImage()" aria-label="Next Image">
+                      <i class="fas fa-chevron-right"></i>
+                    </button>
+                  </div>`;
+              }
+            }
+          })
+          .catch(() => {});
+      }
 
       if (pushHistory) {
         history.pushState({ productId: p.id }, '', '#product-' + p.id);
@@ -2194,16 +2234,21 @@
       },
       setProducts: function (list) {
         products = Array.isArray(list) ? list : [];
+        lastSyncMeta.productsKey = null;
+        persistSyncMeta();
         safeSetLocalStorage('aiman_products', products);
         AimanIDB.set('products', products);
       },
       setSalesLedger: function (list) {
         salesLedger = Array.isArray(list) ? list : [];
+        lastSyncMeta.salesKey = null;
+        persistSyncMeta();
         safeSetLocalStorage('aiman_sales', salesLedger);
         AimanIDB.set('sales', salesLedger);
       },
       setExpenses: function (list) {
         expensesList = Array.isArray(list) ? list : [];
+        lastSyncMeta.expensesCount = null;
         AimanIDB.set('expenses', expensesList);
       },
       setOrders: function (list) {
@@ -2217,11 +2262,15 @@
       },
       setHeroSettings: function (val) {
         heroSettings = val;
+        lastSyncMeta.settingsKey = null;
+        persistSyncMeta();
         safeSetLocalStorage('aiman_hero_settings', heroSettings);
         AimanIDB.set('heroSettings', heroSettings);
       },
       setCategoryCards: function (val) {
         categoryCards = val;
+        lastSyncMeta.settingsKey = null;
+        persistSyncMeta();
         safeSetLocalStorage('aiman_category_cards', categoryCards);
         AimanIDB.set('categoryCards', categoryCards);
       },
@@ -2241,10 +2290,11 @@
       uploadImageToServer,
       updateCategoryCardPreview,
       escapeHtml,
-      fetchLocalApiProducts: () => fetchLocalApiProducts(),
-      fetchLocalApiSales: () => fetchLocalApiSales(),
-      fetchLocalApiSettings: () => fetchLocalApiSettings(),
+      fetchLocalApiProducts: (versionTag, metaKey) => fetchLocalApiProducts(versionTag, metaKey),
+      fetchLocalApiSales: (metaKey) => fetchLocalApiSales(metaKey),
+      fetchLocalApiSettings: (versionTag, metaKey) => fetchLocalApiSettings(versionTag, metaKey),
       fetchAdminExtras: () => fetchAdminExtras(),
+      syncViaMeta: (opts) => checkSyncMetaAndPull(opts),
       setAdminDirty: (key, dirty) => { adminDirtyFlags[key] = Boolean(dirty); }
     }
   };
@@ -2352,11 +2402,23 @@
   window.addEventListener('resize', lockZeroHorizontalScroll);
   window.addEventListener('orientationchange', lockZeroHorizontalScroll);
 
-  // Dedicated MongoDB Atlas Real-Time Catalog & Image Sync
-  async function fetchLocalApiProducts() {
+  // Dedicated MongoDB Atlas Real-Time Catalog & Image Sync (Edge-cached lite payload)
+  function persistSyncMeta() {
+    AimanIDB.set('syncMeta', {
+      cacheVer: CACHE_KEY_VERSION,
+      productsKey: lastSyncMeta.productsKey,
+      salesKey: lastSyncMeta.salesKey,
+      settingsKey: lastSyncMeta.settingsKey,
+      expensesCount: lastSyncMeta.expensesCount,
+      ordersCount: lastSyncMeta.ordersCount
+    });
+  }
+
+  async function fetchLocalApiProducts(versionTag = '', expectedMetaKey = null) {
     if (typeof fetch !== 'function') return [];
     try {
-      const res = await fetch('/api/products', { cache: 'no-store' });
+      const qs = versionTag ? `?lite=1&v=${encodeURIComponent(versionTag)}` : '?lite=1';
+      const res = await fetch(`/api/products${qs}`, versionTag ? { cache: 'default' } : { cache: 'no-store' });
       if (!res.ok) return products;
       const json = await res.json();
       const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
@@ -2375,6 +2437,9 @@
           image: (d.image && d.image.startsWith('data:image') && knownImageMap[d.id]) ? knownImageMap[d.id] : (d.image || ''),
           imageStyle: d.imageStyle || '',
           gallery: Array.isArray(d.gallery) ? d.gallery : (Array.isArray(d.galleryImages) ? d.galleryImages : []),
+          _lite: Boolean(d._lite),
+          _fullLoaded: Boolean(d._fullLoaded),
+          _v: d._v || '',
           stockStatus: d.stockStatus || (d.isSoldOut ? 'sold-out' : (d.isBooked ? 'booked' : 'in-stock')),
           isNew: Boolean(d.isNew ?? d.isNewArrival),
           isSale: Boolean(d.isSale ?? d.onSale),
@@ -2382,8 +2447,10 @@
         }));
 
         products = cleanList;
+        if (expectedMetaKey) lastSyncMeta.productsKey = expectedMetaKey;
         safeSetLocalStorage('aiman_products', products);
         AimanIDB.set('products', products);
+        persistSyncMeta();
         renderProducts();
         if (isAdminPanelVisible()) {
           renderAdminProducts();
@@ -2400,8 +2467,8 @@
     return products;
   }
 
-  // Dedicated MongoDB Atlas Real-Time Sales Ledger Sync
-  async function fetchLocalApiSales() {
+  // Dedicated MongoDB Atlas Real-Time Sales Ledger Sync (Admin only)
+  async function fetchLocalApiSales(expectedMetaKey = null) {
     if (typeof fetch !== 'function') return salesLedger;
     try {
       const res = await fetch('/api/sales', { cache: 'no-store' });
@@ -2410,8 +2477,10 @@
       const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
       if (Array.isArray(list)) {
         salesLedger = list;
+        if (expectedMetaKey) lastSyncMeta.salesKey = expectedMetaKey;
         safeSetLocalStorage('aiman_sales', salesLedger);
         AimanIDB.set('sales', salesLedger);
+        persistSyncMeta();
         if (isAdminPanelVisible()) {
           updateSalesDashboard();
           if (window.AimanStore && typeof window.AimanStore.refreshAdminExtraTabs === 'function') {
@@ -2424,11 +2493,12 @@
     return salesLedger;
   }
 
-  // Dedicated MongoDB Atlas Real-Time Settings (Hero Banners & Category Pictures) Sync
-  async function fetchLocalApiSettings() {
+  // Dedicated MongoDB Atlas Real-Time Settings (Hero Banners & Category Pictures, Edge-cached lite payload)
+  async function fetchLocalApiSettings(versionTag = '', expectedMetaKey = null) {
     if (typeof fetch !== 'function') return;
     try {
-      const res = await fetch('/api/settings', { cache: 'no-store' });
+      const qs = versionTag ? `?lite=1&v=${encodeURIComponent(versionTag)}` : '?lite=1';
+      const res = await fetch(`/api/settings${qs}`, versionTag ? { cache: 'default' } : { cache: 'no-store' });
       if (!res.ok) return;
       const json = await res.json();
       const data = (json && json.data) ? json.data : json;
@@ -2451,6 +2521,8 @@
             renderAdminCategoryCards();
           }
         }
+        if (expectedMetaKey) lastSyncMeta.settingsKey = expectedMetaKey;
+        persistSyncMeta();
       }
     } catch (e) {}
   }
@@ -2487,33 +2559,39 @@
   }
 
   // Lightweight Smart Polling (~200 bytes via /api/sync-meta instead of 5 MB full payload)
-  async function checkSyncMetaAndPull() {
+  async function checkSyncMetaAndPull(opts = {}) {
     if (typeof fetch !== 'function') return;
-    if (isAdminEditingInput()) return; // Never interrupt while admin is typing!
+    const force = Boolean(opts && opts.force);
+    const includeSales = Boolean((opts && opts.includeSales) || isAdminPanelVisible());
+    if (isAdminEditingInput() && !force) return; // Never interrupt while admin is typing!
     try {
       const res = await fetch('/api/sync-meta', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (lastSyncMeta.productsKey === null) {
+          await Promise.all([fetchLocalApiProducts(), fetchLocalApiSettings()]);
+        }
+        return;
+      }
       const meta = await res.json();
       if (!meta || !meta.success) return;
 
+      const pVer = meta.productsLatestAt ? String(new Date(meta.productsLatestAt).getTime()) : String(meta.productsCount || 0);
+      const stVer = meta.settingsLatestAt ? String(new Date(meta.settingsLatestAt).getTime()) : String(meta.settingsCount || 0);
       const pKey = `${meta.productsCount}|${meta.productsLatestAt || ''}`;
       const sKey = `${meta.salesCount}|${meta.salesLatestAt || ''}`;
       const stKey = `${meta.settingsCount}|${meta.settingsLatestAt || ''}`;
 
       const jobs = [];
-      if (lastSyncMeta.productsKey !== pKey) {
-        lastSyncMeta.productsKey = pKey;
-        jobs.push(fetchLocalApiProducts());
+      if (lastSyncMeta.productsKey !== pKey || !products.length || (products[0] && !products[0]._lite && !String(products[0].image || '').startsWith('images/'))) {
+        jobs.push(fetchLocalApiProducts(pVer, pKey));
       }
-      if (lastSyncMeta.salesKey !== sKey && (isAdminPanelVisible() || lastSyncMeta.salesKey !== null)) {
-        lastSyncMeta.salesKey = sKey;
-        jobs.push(fetchLocalApiSales());
+      if (includeSales && (force || lastSyncMeta.salesKey !== sKey)) {
+        jobs.push(fetchLocalApiSales(sKey));
       }
       if (lastSyncMeta.settingsKey !== stKey) {
-        lastSyncMeta.settingsKey = stKey;
-        jobs.push(fetchLocalApiSettings());
+        jobs.push(fetchLocalApiSettings(stVer, stKey));
       }
-      if (isAdminPanelVisible() && (lastSyncMeta.expensesCount !== meta.expensesCount || lastSyncMeta.ordersCount !== meta.ordersCount)) {
+      if (includeSales && (force || lastSyncMeta.expensesCount !== meta.expensesCount || lastSyncMeta.ordersCount !== meta.ordersCount)) {
         lastSyncMeta.expensesCount = meta.expensesCount;
         lastSyncMeta.ordersCount = meta.ordersCount;
         jobs.push(fetchAdminExtras());
@@ -2525,25 +2603,30 @@
     } catch (e) {}
   }
 
-  // Hydrate large datasets asynchronously from IndexedDB before network responds
+  // Hydrate datasets instantaneously from IndexedDB before checking lightweight sync-meta (~200B)
   async function hydrateFromIndexedDB() {
     try {
-      const [idbProds, idbSales, idbHero, idbCats, idbExp] = await Promise.all([
+      const [idbMeta, idbProds, idbSales, idbHero, idbCats, idbExp] = await Promise.all([
+        AimanIDB.get('syncMeta'),
         AimanIDB.get('products'),
         AimanIDB.get('sales'),
         AimanIDB.get('heroSettings'),
         AimanIDB.get('categoryCards'),
         AimanIDB.get('expenses')
       ]);
+      const validMeta = Boolean(idbMeta && idbMeta.cacheVer === CACHE_KEY_VERSION);
       if (Array.isArray(idbProds) && idbProds.length > 0 && lastSyncMeta.productsKey === null) {
         products = idbProds;
+        if (validMeta && idbMeta.productsKey) lastSyncMeta.productsKey = idbMeta.productsKey;
         renderProducts();
       }
       if (Array.isArray(idbSales) && idbSales.length > 0 && lastSyncMeta.salesKey === null) {
         salesLedger = idbSales;
+        if (validMeta && idbMeta.salesKey) lastSyncMeta.salesKey = idbMeta.salesKey;
       }
       if (idbHero && typeof idbHero === 'object' && lastSyncMeta.settingsKey === null) {
         heroSettings = idbHero;
+        if (validMeta && idbMeta.settingsKey) lastSyncMeta.settingsKey = idbMeta.settingsKey;
         applyHeroSettings();
       }
       if (Array.isArray(idbCats) && idbCats.length > 0 && lastSyncMeta.settingsKey === null) {
@@ -2552,6 +2635,8 @@
       }
       if (Array.isArray(idbExp)) {
         expensesList = idbExp;
+        if (validMeta && idbMeta.expensesCount !== undefined) lastSyncMeta.expensesCount = idbMeta.expensesCount;
+        if (validMeta && idbMeta.ordersCount !== undefined) lastSyncMeta.ordersCount = idbMeta.ordersCount;
       }
     } catch (e) {}
   }
@@ -2565,22 +2650,21 @@
     updateHeaderCartBadge();
     startHeroSlider();
 
-    // Instant IDB hydration + parallel MongoDB Atlas initial pull
-    hydrateFromIndexedDB();
-    fetchLocalApiProducts();
-    fetchLocalApiSettings();
-    fetchLocalApiSales();
+    // Instant IDB hydration followed by ~200B sync-meta check (0 MB re-download if unchanged)
+    hydrateFromIndexedDB().finally(() => {
+      checkSyncMetaAndPull();
+    });
 
     // Smart lightweight check when user returns to browser tab
-    window.addEventListener('focus', checkSyncMetaAndPull);
+    window.addEventListener('focus', () => checkSyncMetaAndPull());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         checkSyncMetaAndPull();
       }
     });
 
-    // Periodic lightweight metadata check every 15 seconds (~200 bytes)
-    setInterval(checkSyncMetaAndPull, 15000);
+    // Periodic lightweight metadata check every 25 seconds (~200 bytes)
+    setInterval(() => checkSyncMetaAndPull(), 25000);
 
     // Check URL routing on load (#product-...)
     const initHash = window.location.hash;

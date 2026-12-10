@@ -132,6 +132,193 @@ function normalizeSalePayload(raw) {
   };
 }
 
+function parseDataImageUrl(str) {
+  if (typeof str !== 'string') return null;
+  const match = str.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+  if (!match) return null;
+  try {
+    return {
+      contentType: match[1],
+      buffer: Buffer.from(match[2], 'base64')
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function toProductLite(p, includeGalleryUrls = false) {
+  if (!p || typeof p !== 'object') return p;
+  const ver = p.updatedAt ? String(new Date(p.updatedAt).getTime()) : '1';
+  const pid = encodeURIComponent(String(p.id || p._id || ''));
+  const img = (typeof p.image === 'string' && p.image.startsWith('data:image/'))
+    ? `/api/media/product/${pid}?slot=main&v=${ver}`
+    : (p.image || '');
+
+  const rawGal = Array.isArray(p.gallery) ? p.gallery : (Array.isArray(p.galleryImages) ? p.galleryImages : []);
+  const gallery = includeGalleryUrls
+    ? rawGal.map((g, idx) => {
+        if (typeof g === 'string' && g.startsWith('data:image/')) {
+          return `/api/media/product/${pid}?slot=gal${idx}&v=${ver}`;
+        }
+        return g || '';
+      }).filter(Boolean)
+    : [];
+
+  return {
+    ...p,
+    image: img,
+    gallery,
+    galleryImages: gallery,
+    _lite: true,
+    _fullLoaded: Boolean(includeGalleryUrls),
+    _v: ver
+  };
+}
+
+function toSettingsLite(settingDocs) {
+  const map = {};
+  (settingDocs || []).forEach(doc => {
+    const key = doc.key;
+    const ver = doc.updatedAt ? String(new Date(doc.updatedAt).getTime()) : '1';
+    const val = doc.value;
+
+    if (key === 'heroSettings' && val && typeof val === 'object') {
+      const cloned = { ...val };
+      if (Array.isArray(val.slides)) {
+        cloned.slides = val.slides.map((s, idx) => {
+          if (!s || typeof s !== 'object') return s;
+          const img = (typeof s.image === 'string' && s.image.startsWith('data:image/'))
+            ? `/api/media/setting/heroSettings/${idx}?v=${ver}`
+            : (s.image || '');
+          return { ...s, image: img };
+        });
+      }
+      if (typeof cloned.image === 'string' && cloned.image.startsWith('data:image/')) {
+        cloned.image = Array.isArray(cloned.slides) && cloned.slides[0]
+          ? cloned.slides[0].image
+          : `/api/media/setting/heroSettings/main?v=${ver}`;
+      }
+      map[key] = cloned;
+      return;
+    }
+
+    if (key === 'categoryCards' && Array.isArray(val)) {
+      map[key] = val.map((card, idx) => {
+        if (!card || typeof card !== 'object') return card;
+        const img = (typeof card.image === 'string' && card.image.startsWith('data:image/'))
+          ? `/api/media/setting/categoryCards/${idx}?v=${ver}`
+          : (card.image || '');
+        return { ...card, image: img };
+      });
+      return;
+    }
+
+    map[key] = val;
+  });
+  return map;
+}
+
+async function hydrateProxyMediaOnProductWrite(payload, fallbackId = null) {
+  const candidates = [payload.image]
+    .concat(Array.isArray(payload.gallery) ? payload.gallery : [])
+    .concat(Array.isArray(payload.galleryImages) ? payload.galleryImages : [])
+    .filter(u => typeof u === 'string' && u.startsWith('/api/media/product/'));
+
+  if (candidates.length === 0) return payload;
+
+  const sourceIds = new Set();
+  if (fallbackId) sourceIds.add(String(fallbackId));
+  if (payload.id) sourceIds.add(String(payload.id));
+  candidates.forEach(url => {
+    const m = url.match(/^\/api\/media\/product\/([^/?#]+)/);
+    if (m && m[1]) sourceIds.add(decodeURIComponent(m[1]));
+  });
+
+  const docs = await Product.find({ id: { $in: Array.from(sourceIds) } }).lean();
+  const docMap = new Map();
+  docs.forEach(d => docMap.set(String(d.id), d));
+  if (fallbackId && !docMap.has(String(fallbackId)) && mongoose.Types.ObjectId.isValid(fallbackId)) {
+    const byObjId = await Product.findById(fallbackId).lean();
+    if (byObjId) docMap.set(String(fallbackId), byObjId);
+  }
+
+  const resolveUrl = (url, defaultDoc, slotIndexFallback = -1) => {
+    if (typeof url !== 'string' || !url.startsWith('/api/media/product/')) return url;
+    const pathMatch = url.match(/^\/api\/media\/product\/([^/?#]+)/);
+    const srcId = pathMatch && pathMatch[1] ? decodeURIComponent(pathMatch[1]) : null;
+    const srcDoc = (srcId && docMap.get(srcId)) || defaultDoc;
+    if (!srcDoc) return url;
+
+    const existingGal = Array.isArray(srcDoc.gallery)
+      ? srcDoc.gallery
+      : (Array.isArray(srcDoc.galleryImages) ? srcDoc.galleryImages : []);
+    const slotMatch = url.match(/[?&]slot=([^&]+)/);
+    const slot = slotMatch ? slotMatch[1] : 'main';
+
+    if (slot === 'main') return srcDoc.image || url;
+    if (slot.startsWith('gal')) {
+      const idx = parseInt(slot.slice(3), 10);
+      if (!Number.isNaN(idx) && existingGal[idx]) return existingGal[idx];
+    }
+    if (slotIndexFallback >= 0 && existingGal[slotIndexFallback]) return existingGal[slotIndexFallback];
+    return srcDoc.image || url;
+  };
+
+  const defaultDoc = docMap.get(String(fallbackId || payload.id || '')) || null;
+  const out = { ...payload };
+  if (typeof out.image === 'string' && out.image.startsWith('/api/media/product/')) {
+    out.image = resolveUrl(out.image, defaultDoc);
+  }
+  if (Array.isArray(out.gallery)) {
+    out.gallery = out.gallery.map((g, i) => resolveUrl(g, defaultDoc, i));
+  }
+  if (Array.isArray(out.galleryImages)) {
+    out.galleryImages = out.galleryImages.map((g, i) => resolveUrl(g, defaultDoc, i));
+  }
+  return out;
+}
+
+function resolveProxyMediaOnSettingWrite(key, value, existingDoc) {
+  if (!existingDoc || !existingDoc.value) return value;
+  const prev = existingDoc.value;
+  const resolveSettingUrl = (url, directFallback) => {
+    if (typeof url !== 'string' || !url.startsWith(`/api/media/setting/${key}/`)) return url;
+    const suffix = url.slice(`/api/media/setting/${key}/`.length).split('?')[0];
+    if (suffix === 'main') return prev.image || directFallback || url;
+    const idx = parseInt(suffix, 10);
+    if (!Number.isNaN(idx)) {
+      if (key === 'heroSettings' && Array.isArray(prev.slides) && prev.slides[idx]) {
+        return prev.slides[idx].image || directFallback || url;
+      }
+      if (Array.isArray(prev) && prev[idx]) {
+        return prev[idx].image || directFallback || url;
+      }
+    }
+    return directFallback || url;
+  };
+
+  if (key === 'heroSettings' && value && typeof value === 'object') {
+    const out = { ...value };
+    if (Array.isArray(out.slides)) {
+      out.slides = out.slides.map((s, idx) => (s && typeof s === 'object'
+        ? { ...s, image: resolveSettingUrl(s.image, prev.slides?.[idx]?.image) }
+        : s));
+    }
+    if (typeof out.image === 'string') {
+      out.image = resolveSettingUrl(out.image, prev.image);
+    }
+    return out;
+  }
+
+  if (key === 'categoryCards' && Array.isArray(value)) {
+    return value.map((c, idx) => (c && typeof c === 'object'
+      ? { ...c, image: resolveSettingUrl(c.image, Array.isArray(prev) ? prev[idx]?.image : '') }
+      : c));
+  }
+
+  return value;
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -139,12 +326,24 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Request logger & strict no-store cache control on API routes
+// Smart Cache-Control: immutable/edge-cached media & versioned reads, no-store on mutations & sync-meta
 app.use((req, res, next) => {
   if (req.path.startsWith('/api')) {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    if (req.method === 'GET' && req.path.startsWith('/api/media/')) {
+      res.set('Cache-Control', req.query.v
+        ? 'public, max-age=31536000, s-maxage=31536000, immutable'
+        : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=600');
+    } else if (
+      req.method === 'GET' &&
+      req.query.v &&
+      (req.path === '/api/products' || req.path.startsWith('/api/products/') || req.path === '/api/settings')
+    ) {
+      res.set('Cache-Control', 'public, max-age=60, s-maxage=86400, stale-while-revalidate=3600');
+    } else {
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.set('Pragma', 'no-cache');
+      res.set('Expires', '0');
+    }
     console.log(`[API] ${req.method} ${req.path}`);
   }
   next();
@@ -298,11 +497,102 @@ app.post('/api/seed', async (req, res) => {
 });
 
 /* --------------------------------------------------------------------------
+   2B. Binary Media Endpoints (Edge-Cached Images -> Eliminates Base64 JSON)
+   -------------------------------------------------------------------------- */
+function sendImageOrRedirect(res, imgSrc) {
+  if (!imgSrc || typeof imgSrc !== 'string') {
+    return res.status(404).end();
+  }
+  if (imgSrc.startsWith('data:image/')) {
+    const parsed = parseDataImageUrl(imgSrc);
+    if (!parsed) return res.status(404).end();
+    res.set('Content-Type', parsed.contentType);
+    res.set('Content-Length', String(parsed.buffer.length));
+    return res.send(parsed.buffer);
+  }
+  if (imgSrc.startsWith('/') || imgSrc.startsWith('http') || imgSrc.startsWith('images/')) {
+    return res.redirect(imgSrc.startsWith('images/') ? '/' + imgSrc : imgSrc);
+  }
+  return res.status(404).end();
+}
+
+app.get('/api/media/product/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const slot = String(req.query.slot || 'main');
+    let prod = null;
+
+    if (isMongoReady()) {
+      const projection = slot === 'main' ? { image: 1 } : { image: 1, gallery: 1, galleryImages: 1 };
+      prod = await Product.findOne({ id: String(id) }).select(projection).lean();
+      if (!prod && mongoose.Types.ObjectId.isValid(id)) {
+        prod = await Product.findById(id).select(projection).lean();
+      }
+    } else if (process.env.VERCEL) {
+      return res.status(503).end();
+    } else {
+      const localData = readLocalDb();
+      prod = (localData.products || []).find(p => String(p.id) === String(id)) || null;
+    }
+
+    if (!prod) return res.status(404).end();
+    let targetImg = prod.image;
+    if (slot.startsWith('gal')) {
+      const idx = parseInt(slot.slice(3), 10);
+      const gal = Array.isArray(prod.gallery) ? prod.gallery : (Array.isArray(prod.galleryImages) ? prod.galleryImages : []);
+      targetImg = !Number.isNaN(idx) ? gal[idx] : null;
+    }
+    return sendImageOrRedirect(res, targetImg);
+  } catch (err) {
+    res.status(500).end();
+  }
+});
+
+app.get('/api/media/setting/:key/:slot', async (req, res) => {
+  try {
+    const { key, slot } = req.params;
+    let doc = null;
+
+    if (isMongoReady()) {
+      doc = await Setting.findOne({ key: String(key) }).select({ value: 1 }).lean();
+    } else if (process.env.VERCEL) {
+      return res.status(503).end();
+    } else {
+      const localData = readLocalDb();
+      if (localData.settings && localData.settings[key]) {
+        doc = { value: localData.settings[key] };
+      }
+    }
+
+    const val = doc && doc.value;
+    if (!val) return res.status(404).end();
+
+    let targetImg = null;
+    if (slot === 'main' && val && typeof val === 'object') {
+      targetImg = val.image || (Array.isArray(val.slides) && val.slides[0] ? val.slides[0].image : null);
+    } else {
+      const idx = parseInt(slot, 10);
+      if (!Number.isNaN(idx)) {
+        if (key === 'heroSettings' && Array.isArray(val.slides) && val.slides[idx]) {
+          targetImg = val.slides[idx].image;
+        } else if (Array.isArray(val) && val[idx]) {
+          targetImg = val[idx].image;
+        }
+      }
+    }
+    return sendImageOrRedirect(res, targetImg);
+  } catch (err) {
+    res.status(500).end();
+  }
+});
+
+/* --------------------------------------------------------------------------
    3. Products CRUD (Dual-Layer: MongoDB Atlas + Disk db_store.json)
    -------------------------------------------------------------------------- */
 app.get('/api/products', async (req, res) => {
   try {
-    const { category, search, status } = req.query;
+    const { category, search, status, lite } = req.query;
+    const isLite = lite === '1';
     let query = {};
     if (category && category !== 'all') query.category = category;
     if (status) query.stockStatus = status;
@@ -312,8 +602,11 @@ app.get('/api/products', async (req, res) => {
     }
 
     if (isMongoReady()) {
-      const products = await Product.find(query).sort({ createdAt: -1 }).lean();
-      return res.json({ success: true, count: products.length, data: products });
+      const dbQuery = Product.find(query).sort({ createdAt: -1 });
+      if (isLite) dbQuery.select('-gallery -galleryImages');
+      const rawProducts = await dbQuery.lean();
+      const data = isLite ? rawProducts.map(p => toProductLite(p, false)) : rawProducts;
+      return res.json({ success: true, count: data.length, lite: isLite, data });
     }
 
     if (process.env.VERCEL) {
@@ -325,19 +618,49 @@ app.get('/api/products', async (req, res) => {
     if (category && category !== 'all') {
       products = products.filter(p => p.category === category);
     }
-    res.json({ success: true, count: products.length, data: products });
+    const data = isLite ? products.map(p => toProductLite(p, false)) : products;
+    res.json({ success: true, count: data.length, lite: isLite, data });
   } catch (err) {
     if (process.env.VERCEL) {
       return res.status(500).json({ success: false, error: err.message });
     }
     const localData = readLocalDb();
-    res.json({ success: true, count: (localData.products || []).length, data: localData.products || [] });
+    const list = localData.products || [];
+    res.json({ success: true, count: list.length, data: list });
+  }
+});
+
+app.get('/api/products/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isLite = req.query.lite === '1';
+    let prod = null;
+
+    if (isMongoReady()) {
+      prod = await Product.findOne({ id: String(id) }).lean();
+      if (!prod && mongoose.Types.ObjectId.isValid(id)) {
+        prod = await Product.findById(id).lean();
+      }
+      if (!prod) {
+        return res.status(404).json({ success: false, error: `Product ${id} not found` });
+      }
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({ success: false, error: 'Database connection unavailable' });
+    } else {
+      const localData = readLocalDb();
+      prod = (localData.products || []).find(p => String(p.id) === String(id)) || null;
+      if (!prod) return res.status(404).json({ success: false, error: `Product ${id} not found` });
+    }
+
+    res.json({ success: true, data: isLite ? toProductLite(prod, true) : prod });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
 app.post('/api/products', async (req, res) => {
   try {
-    const payload = sanitizePayload(req.body);
+    let payload = sanitizePayload(req.body);
     if (!payload.id) payload.id = 'prod-' + Date.now();
     if (!payload.slug && (payload.title || payload.name)) {
       payload.slug = (payload.title || payload.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -353,6 +676,7 @@ app.post('/api/products', async (req, res) => {
 
     let productDoc = null;
     if (isMongoReady()) {
+      payload = await hydrateProxyMediaOnProductWrite(payload);
       productDoc = await Product.findOneAndUpdate(
         { id: String(payload.id) },
         { $set: payload },
@@ -375,7 +699,7 @@ app.post('/api/products', async (req, res) => {
       writeLocalDb(localData);
     }
 
-    res.json({ success: true, data: productDoc || payload });
+    res.json({ success: true, data: productDoc ? toProductLite(productDoc, true) : payload });
   } catch (err) {
     console.error('POST /api/products error:', err.message);
     res.status(500).json({ success: false, error: err.message });
@@ -385,7 +709,7 @@ app.post('/api/products', async (req, res) => {
 app.put('/api/products/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const cleanBody = sanitizePayload(req.body);
+    let cleanBody = sanitizePayload(req.body);
     if (cleanBody.title && !cleanBody.name) cleanBody.name = cleanBody.title;
     if (cleanBody.name && !cleanBody.title) cleanBody.title = cleanBody.name;
     if (cleanBody.stockStatus) {
@@ -396,6 +720,7 @@ app.put('/api/products/:id', async (req, res) => {
 
     let updated = null;
     if (isMongoReady()) {
+      cleanBody = await hydrateProxyMediaOnProductWrite(cleanBody, id);
       updated = await Product.findOneAndUpdate(
         { id: String(id) },
         { $set: cleanBody },
@@ -421,7 +746,7 @@ app.put('/api/products/:id', async (req, res) => {
       }
     }
 
-    res.json({ success: true, data: updated || cleanBody });
+    res.json({ success: true, data: updated ? toProductLite(updated, true) : cleanBody });
   } catch (err) {
     console.error('PUT /api/products/:id error:', err.message);
     res.status(500).json({ success: false, error: err.message });
@@ -943,8 +1268,12 @@ app.delete('/api/bot-rules/:id', async (req, res) => {
    -------------------------------------------------------------------------- */
 app.get('/api/settings', async (req, res) => {
   try {
+    const isLite = req.query.lite === '1';
     if (isMongoReady()) {
       const settings = await Setting.find().lean();
+      if (isLite) {
+        return res.json({ success: true, lite: true, data: toSettingsLite(settings) });
+      }
       const map = {};
       settings.forEach(s => { map[s.key] = s.value; });
       return res.json({ success: true, data: map });
@@ -955,7 +1284,12 @@ app.get('/api/settings', async (req, res) => {
     }
 
     const localData = readLocalDb();
-    res.json({ success: true, data: localData.settings || {} });
+    const rawSettings = localData.settings || {};
+    if (isLite) {
+      const docs = Object.keys(rawSettings).map(k => ({ key: k, value: rawSettings[k] }));
+      return res.json({ success: true, lite: true, data: toSettingsLite(docs) });
+    }
+    res.json({ success: true, data: rawSettings });
   } catch (err) {
     if (process.env.VERCEL) {
       return res.status(500).json({ success: false, error: err.message });
@@ -967,11 +1301,13 @@ app.get('/api/settings', async (req, res) => {
 
 app.post('/api/settings', async (req, res) => {
   try {
-    const { key, value } = req.body;
+    let { key, value } = req.body;
     if (!key) return res.status(400).json({ success: false, error: 'Setting key is required' });
 
     let setting = null;
     if (isMongoReady()) {
+      const existingDoc = await Setting.findOne({ key: String(key) }).lean();
+      value = resolveProxyMediaOnSettingWrite(String(key), value, existingDoc);
       setting = await Setting.findOneAndUpdate(
         { key: String(key) },
         { $set: { key: String(key), value } },
